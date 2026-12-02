@@ -146,7 +146,6 @@ function SettingsPage(): React.ReactNode {
 function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }): React.ReactNode {
   const [appearance, setAppearance] = React.useState("system");
   const [codeView, setCodeView] = React.useState(true);
-  const [language, setLanguage] = React.useState("zh");
   const [stepDetail, setStepDetail] = React.useState("detailed");
   const [collapseTiming, setCollapseTiming] = React.useState("after-answer");
   const [keptReplies, setKeptReplies] = React.useState("all");
@@ -192,22 +191,6 @@ function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }):
               ]}
             />
           </KitRow>
-          <KitRow label="语言">
-            <SelectMenu
-              value={language}
-              onChange={setLanguage}
-              ariaLabel="语言"
-              options={[
-                { value: "zh", label: "中文" },
-                { value: "en", label: "English" },
-              ]}
-            />
-          </KitRow>
-          <KitRow label="字号大小" description="仅影响会话内容的字号。">
-            <span className={css.numberField}>
-              14<span className={css.unit}>px</span>
-            </span>
-          </KitRow>
         </Card>
       </Section>
 
@@ -251,9 +234,9 @@ function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }):
           <KitRow label="显示代码工作视图" description="显示轨迹、本轮代码差异，可选择完整的 Agent 预设切换。">
             <Switch checked={codeView} onChange={setCodeView} label="显示代码工作视图" />
           </KitRow>
-          <KitRow label="快捷键" description="查看和编辑当前可用的快捷键和输入操作。">
-            <Button variant="outline" size="sm" onClick={() => toast("快捷键编辑器：Ctrl+Alt+N 新建会话，Ctrl+, 打开设置")}>
-              编辑快捷键
+          <KitRow label="快捷键" description="当前可用的输入与导航快捷键。">
+            <Button variant="outline" size="sm" onClick={() => toast("Enter 发送 · Shift+Enter 换行 · Shift+Tab 计划模式 · Ctrl+, 设置")}>
+              查看快捷键
             </Button>
           </KitRow>
         </Card>
@@ -413,9 +396,6 @@ export function SettingsDialog({
         <header className={css.header}>
           <h2 className={css.dialogTitle}>设置</h2>
           <div className={css.headerActions}>
-            <Button variant="outline" size="sm" onClick={() => toast("配置文件：data/config.json（已复制路径）")}>
-              打开配置文件
-            </Button>
             <button type="button" className={css.closeBtn} aria-label="关闭" onClick={onClose}>
               <IconCloseOutlineRegular size={14} />
             </button>

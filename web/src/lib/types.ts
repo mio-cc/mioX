@@ -13,6 +13,8 @@ export interface Task {
   pinned_at?: string | null;
   description: string;
   goal: string;
+  /** 用户选择的任务工作目录；空/缺省表示服务端默认任务目录。 */
+  work_dir?: string;
   status: TaskStatus;
   created_at: string;
   created_unix?: number; // created_at as unix seconds (run-duration calc)
@@ -349,13 +351,18 @@ export interface WorkspaceEntry {
   dir: boolean;
   size: number;
   mtime: number; // unix millis
+  protected?: boolean;
 }
 export interface WorkspaceListing {
   path: string;
+  /** 服务端解析后的实际根目录，仅用于明确展示当前范围。 */
+  root?: string;
   entries: WorkspaceEntry[];
 }
 export interface WorkspaceFile {
   path: string;
+  root?: string;
+  protected?: boolean;
   size: number;
   binary: boolean;
   too_large?: boolean;

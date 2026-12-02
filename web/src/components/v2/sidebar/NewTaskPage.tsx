@@ -16,23 +16,17 @@
  */
 import * as React from "react";
 
-import { ComposerEditor, type ComposerEditorHandle } from "@/components/v2/composer/ComposerEditor";
 import composerCss from "@/components/v2/composer/Composer.module.css";
+import { ComposerEditor, type ComposerEditorHandle } from "@/components/v2/composer/ComposerEditor";
 import { ModelPicker } from "@/components/v2/composer/ModelPicker";
 import { PlanModeToggle } from "@/components/v2/composer/PlanModeToggle";
 import { toast } from "@/components/v2/settings/Toast";
-import { profilesToOptions } from "@/v2/data/llm-map";
+import { profilesToOptions, reasoningEffortLabel } from "@/v2/data/llm-map";
 import { useLlmProfiles } from "@/v2/data/llm-profiles";
-import {
-  createTask,
-  sendTaskChatMessage,
-  setTaskPermissionLevel,
-  setTaskPlanMode,
-} from "@/v2/data/task-actions";
+import { createTask, sendTaskChatMessage, setTaskPermissionLevel, setTaskPlanMode } from "@/v2/data/task-actions";
 import { useTaskTemplates } from "@/v2/data/task-categories";
 import { bindTaskProfiles } from "@/v2/data/task-create";
 import { setTaskTeamMode } from "@/v2/data/task-mode";
-import { reasoningEffortLabel } from "@/v2/data/llm-map";
 import { setTurnEffort } from "@/v2/data/turn-effort";
 import { Button } from "@/vendor/dsh/primitives/Button";
 import {
@@ -59,19 +53,25 @@ const PERMISSIONS = [
   { id: "danger-full", label: "完全权限", desc: "不拦截（不可逆操作仍要人工确认）" },
 ] as const;
 
-const PLACEHOLDER = "描述要测试的目标与范围，例如：对 example.com 做一次授权范围内的外部攻击面梳理";
-const PLAN_PLACEHOLDER = "描述要评估的目标，先侦察并给出计划，批准后再执行";
+const PLACEHOLDER = "描述你想构建、研究或完成的事情，/ 调用指令，@ 引用文件";
+const PLAN_PLACEHOLDER = "描述目标，先分析并制定计划，批准后再执行";
+
+export interface NewSessionDraft {
+  /** 服务端已有的绝对目录；null 表示使用默认任务工作区。 */
+  readonly workDir: string | null;
+}
 
 export interface NewTaskPageProps {
   /** 创建成功后收到新任务 id；调用方随即离开本页进入该任务。 */
   readonly onCreated: (id: string) => void;
+  /** 侧栏等入口预先选择的上下文。 */
+  readonly initialDraft?: NewSessionDraft;
 }
 
 /** 全页新会话入口：一个目标 → 直接开跑。 */
-export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
+export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): React.ReactNode {
   const [description, setDescription] = React.useState("");
-  const [workDir, setWorkDir] = React.useState(DEFAULT_DIR);
-  const [rawDirReference, setRawDirReference] = React.useState(false);
+  const [workDir, setWorkDir] = React.useState<string | null>(initialDraft?.workDir ?? null);
   const [dirOpen, setDirOpen] = React.useState(false);
   const [planMode, setPlanMode] = React.useState(false);
   const [teamMode, setTeamMode] = React.useState(false);
@@ -121,7 +121,7 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
         description: text,
         goal: text,
         llmProfileIds: profileIds.length > 0 ? profileIds : undefined,
-        workDir: rawDirReference && workDir.trim() !== "" ? workDir.trim() : undefined,
+        workDir: workDir ?? undefined,
         // 不再 seed 开跑：第一条内容作为聊天消息真实发送，正文首行是用户消息。
         seedFirstIntent: false,
       });
@@ -205,7 +205,7 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
   };
 
   const permissionLabel = PERMISSIONS.find((entry) => entry.id === permission)?.label ?? "自动";
-  const dirLabel = rawDirReference ? workDir.split(/[\\/]/).filter(Boolean).at(-1) || workDir : DEFAULT_DIR;
+  const dirLabel = workDir === null ? DEFAULT_DIR : workDir.split(/[\\/]/).filter(Boolean).at(-1) || workDir;
   const starters = templates.phase === "ready" ? templates.templates.slice(0, 4) : [];
 
   return (
@@ -217,13 +217,13 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
           </div>
           <h1>从一个目标开始</h1>
         </div>
-        <p className={css.lead}>描述目标与授权范围，mioX 会组织 Agent 侦察、验证并整理发现。</p>
+        <p className={css.lead}>描述你的目标，mioX 会组织 Agent 拆解任务、调用工具并整理结果。</p>
 
         <div className={css.contextRow}>
           <button
             type="button"
             className={css.context}
-            title={rawDirReference ? workDir : "选择工作目录"}
+            title={workDir ?? "选择工作目录"}
             aria-label="选择工作目录"
             data-new-session-dir=""
             onClick={() => setDirOpen(true)}
@@ -364,9 +364,29 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
                 onClick={() => void submit()}
               >
                 {busy ? (
-                  <svg className={composerCss.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                    <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
-                    <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                  <svg
+                    className={composerCss.sendingSpinner}
+                    viewBox="0 0 16 16"
+                    width="16"
+                    height="16"
+                    aria-hidden="true"
+                  >
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeOpacity="0.35"
+                      strokeWidth="2"
+                    />
+                    <path
+                      d="M8 2a6 6 0 0 1 6 6"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    />
                   </svg>
                 ) : (
                   <IconSendOutlineRegular size={15} />
@@ -378,7 +398,8 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
 
         {error === null ? (
           <p className={css.hint}>
-            <kbd>Enter</kbd> 创建并开跑 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行 · <kbd>Shift</kbd>+<kbd>Tab</kbd> 计划模式
+            <kbd>Enter</kbd> 创建并开跑 · <kbd>Shift</kbd>+<kbd>Enter</kbd> 换行 · <kbd>Shift</kbd>+<kbd>Tab</kbd>{" "}
+            计划模式
           </p>
         ) : (
           <div className={css.error} role="alert">
@@ -414,15 +435,7 @@ export function NewTaskPage({ onCreated }: NewTaskPageProps): React.ReactNode {
         ) : null}
       </div>
 
-      <NativeDirPicker
-        open={dirOpen}
-        initial={rawDirReference ? workDir : ""}
-        onClose={() => setDirOpen(false)}
-        onPick={(path) => {
-          setWorkDir(path);
-          setRawDirReference(true);
-        }}
-      />
+      <NativeDirPicker open={dirOpen} initial={workDir ?? ""} onClose={() => setDirOpen(false)} onPick={setWorkDir} />
 
       <Modal
         open={confirmFull}

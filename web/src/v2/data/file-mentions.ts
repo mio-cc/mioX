@@ -125,7 +125,7 @@ function explicitKind(query: string): { kind: string; rest: string } | null {
  * @param enabled - 下拉是否打开（关闭时不请求）。
  * @returns 阶段、候选、错误、游标、停滞时长与重新读取。
  */
-export function useFileMentions(query: string | null, enabled: boolean): FileMentionState {
+export function useFileMentions(query: string | null, enabled: boolean, taskId?: string | null): FileMentionState {
   const [phase, setPhase] = useState<FileMentionPhase>("idle");
   const [candidates, setCandidates] = useState<readonly FileMentionCandidate[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +158,7 @@ export function useFileMentions(query: string | null, enabled: boolean): FileMen
     const recordQuery = explicit === null ? needle.trim() : explicit.rest;
     const wantRecords = needle.trim() !== "";
 
-    const workspaceRequest = api.workspaceList("").then(
+    const workspaceRequest = api.workspaceList("", taskId).then(
       (value) => ({ ok: true as const, entries: value.entries ?? [] }),
       (reason: unknown) => ({ ok: false as const, reason }),
     );
@@ -226,7 +226,7 @@ export function useFileMentions(query: string | null, enabled: boolean): FileMen
       controller.abort();
       clearInterval(stallTimer);
     };
-  }, [needle, enabled, tick]);
+  }, [needle, enabled, taskId, tick]);
 
   return { phase, candidates, error, nextCursor, stallMs, reload };
 }

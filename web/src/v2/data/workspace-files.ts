@@ -22,17 +22,17 @@ export interface WorkspaceState {
  * Read the workspace root once.
  * @returns phase, entries and a reload callback.
  */
-export function useWorkspaceFiles(): WorkspaceState {
+export function useWorkspaceFiles(taskId?: string | null): WorkspaceState {
   const [phase, setPhase] = useState<WorkspacePhase>("loading");
   const [entries, setEntries] = useState<WorkspaceListing["entries"]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
+  const [_tick, setTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
     setPhase("loading");
     api
-      .workspaceList("")
+      .workspaceList("", taskId)
       .then((value) => {
         if (!alive) return;
         setEntries(value.entries ?? []);
@@ -46,7 +46,7 @@ export function useWorkspaceFiles(): WorkspaceState {
     return () => {
       alive = false;
     };
-  }, [tick]);
+  }, [taskId]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { phase, entries, error, reload };

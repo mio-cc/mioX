@@ -44,7 +44,7 @@ func InteractiveShellDisabled() bool {
 	return false
 }
 
-// ptySession is one live interactive PTY.
+// ptySession is one live interactive process stream (PTY or pipe-backed).
 type ptySession struct {
 	id      string
 	command string
@@ -54,7 +54,7 @@ type ptySession struct {
 	prompt  *regexp.Regexp
 
 	cmd  *exec.Cmd
-	ptmx *os.File
+	ptmx sessionStream
 
 	mu       sync.Mutex
 	buf      []byte // raw scrollback (ring, capped)
@@ -65,7 +65,7 @@ type ptySession struct {
 	lastOut  time.Time
 	exitedAt time.Time
 
-	readCur  int64 // tool-side read cursor (shell_read without since_cursor continues here)
+	readCur  int64         // tool-side read cursor (shell_read without since_cursor continues here)
 	notifyCh chan struct{} // pinged on new output
 	done     chan struct{} // closed when the process exits
 }
@@ -301,8 +301,8 @@ func (m *Manager) session(id string) (*ptySession, bool) {
 
 // openSession starts an interactive program in a fresh PTY and begins its read loop.
 func (m *Manager) openSession(command, workDir string, env []string, rows, cols int, mode string, prompt *regexp.Regexp) (*ptySession, error) {
-	if !ptySupported() {
-		return nil, fmt.Errorf("交互式 shell(PTY) 在当前平台不支持")
+	if !interactiveSessionSupported() {
+		return nil, fmt.Errorf("交互式 shell 在当前平台不支持")
 	}
 	m.reapSessions()
 	if rows <= 0 {
@@ -315,7 +315,13 @@ func (m *Manager) openSession(command, workDir string, env []string, rows, cols 
 	cmd := exec.CommandContext(m.rootCtx, shell, append(flags, command)...)
 	cmd.Dir = workDir
 	cmd.Env = withEnv(env)
-	ptmx, err := startPTY(cmd, rows, cols)
+	var ptmx sessionStream
+	var err error
+	if ptySupported() {
+		ptmx, err = startPTY(cmd, rows, cols)
+	} else {
+		ptmx, err = startSessionPipe(cmd)
+	}
 	if err != nil {
 		return nil, err
 	}

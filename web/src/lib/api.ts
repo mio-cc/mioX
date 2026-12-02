@@ -4,6 +4,7 @@
 // are passed through and formatted at the call site.
 
 import type { ChatMention } from "@/lib/chat-mentions";
+import { workspaceTaskQuery } from "@/lib/workspace-query";
 import { MOCK } from "@/lib/mock/enabled";
 import { mockHandle } from "@/lib/mock/handler";
 import type {
@@ -535,18 +536,22 @@ export const api = {
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
 
   // ---- workspace file manager (workDir) ----
-  workspaceList: (path = "") => get<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}`),
-  workspaceRead: (path: string) => get<WorkspaceFile>(`/workspace/read?path=${encodeURIComponent(path)}`),
-  workspaceWrite: (path: string, content: string) =>
-    post<{ ok: boolean; path: string }>(`/workspace/write`, { path, content }),
-  workspaceMkdir: (path: string) => post<{ ok: boolean; path: string }>(`/workspace/mkdir`, { path }),
-  workspaceDelete: (path: string) => del<{ ok: boolean }>(`/workspace/delete?path=${encodeURIComponent(path)}`),
-  workspaceUpload: async (dir: string, files: File[]) => {
+  workspaceList: (path = "", taskId?: string | null) =>
+    get<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}${workspaceTaskQuery(taskId)}`),
+  workspaceRead: (path: string, taskId?: string | null) =>
+    get<WorkspaceFile>(`/workspace/read?path=${encodeURIComponent(path)}${workspaceTaskQuery(taskId)}`),
+  workspaceWrite: (path: string, content: string, taskId?: string | null) =>
+    post<{ ok: boolean; path: string }>(`/workspace/write${workspaceTaskQuery(taskId, false)}`, { path, content }),
+  workspaceMkdir: (path: string, taskId?: string | null) =>
+    post<{ ok: boolean; path: string }>(`/workspace/mkdir${workspaceTaskQuery(taskId, false)}`, { path }),
+  workspaceDelete: (path: string, taskId?: string | null) =>
+    del<{ ok: boolean }>(`/workspace/delete?path=${encodeURIComponent(path)}${workspaceTaskQuery(taskId)}`),
+  workspaceUpload: async (dir: string, files: File[], taskId?: string | null) => {
     if (MOCK) return { uploaded: files.length };
     const fd = new FormData();
     for (const f of files) fd.append("file", f);
     const token = getToken();
-    const r = await fetch(`/api/workspace/upload?path=${encodeURIComponent(dir)}`, {
+    const r = await fetch(`/api/workspace/upload?path=${encodeURIComponent(dir)}${workspaceTaskQuery(taskId)}`, {
       method: "POST",
       headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       body: fd,
@@ -554,13 +559,13 @@ export const api = {
     if (!r.ok) throw new Error(`上传失败: ${r.status}`);
     return r.json() as Promise<{ uploaded: number }>;
   },
-  workspaceDownload: async (path: string) => {
+  workspaceDownload: async (path: string, taskId?: string | null) => {
     let blob: Blob;
     if (MOCK) {
       blob = new Blob([`（demo）${path} 的下载内容示例。`], { type: "text/plain" });
     } else {
       const token = getToken();
-      const r = await fetch(`/api/workspace/download?path=${encodeURIComponent(path)}`, {
+      const r = await fetch(`/api/workspace/download?path=${encodeURIComponent(path)}${workspaceTaskQuery(taskId)}`, {
         headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       });
       if (!r.ok) throw new Error(`下载失败: ${r.status}`);

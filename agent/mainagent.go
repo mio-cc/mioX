@@ -28,16 +28,16 @@ type MainAgent struct {
 	findingRecorder FindingRecorder
 	prov            llm.Provider
 	model           string
-	tx              *transcript.Store                      // raw LLM conversation persistence (nil = off)
-	window          int                                    // context window in tokens (for compaction)
-	windowFn        func() int                             // optional dynamic task-chain minimum
-	maxTurns        int                                    // max agent turns per run (0 = unlimited)
-	proxyAddr       string                                 // recording proxy for WebFetch (empty = direct)
-	proxyCACert     string                                 // recording proxy's CA cert path (HTTPS verify)
-	webSearch       WebSearchOpts                          // web_search tool backend selection (off by default)
-	workDir         string                                 // shared work dir (surfaced in prompt as artifact-output target)
-	taskWorkDir     string                                 // 用户为任务选的目录；空=默认 run 目录
-	planMode        bool                                   // 计划模式：工具全保留，靠提示词约束"只侦察+交计划"，等审批（DSH 语义）
+	tx              *transcript.Store // raw LLM conversation persistence (nil = off)
+	window          int               // context window in tokens (for compaction)
+	windowFn        func() int        // optional dynamic task-chain minimum
+	maxTurns        int               // max agent turns per run (0 = unlimited)
+	proxyAddr       string            // recording proxy for WebFetch (empty = direct)
+	proxyCACert     string            // recording proxy's CA cert path (HTTPS verify)
+	webSearch       WebSearchOpts     // web_search tool backend selection (off by default)
+	workDir         string            // shared work dir (surfaced in prompt as artifact-output target)
+	taskWorkDir     string            // 用户为任务选的目录；空=默认 run 目录
+	planMode        bool              // 计划模式：工具全保留，靠提示词约束"只侦察+交计划"，等审批（DSH 语义）
 	// planReview 是计划审阅通道（DSH plan-mode/src/index.ts:316-333 的 userQuestions.ask）：
 	// 写 pending 审批 + 往会话流写审阅卡片，阻塞等用户决定。nil = 没有审阅通道
 	// （exit_plan_mode 会 fail closed，DSH index.ts:310-313）。
@@ -52,11 +52,11 @@ type MainAgent struct {
 	// 只有它为真时，共享任务板的 4 个工具（team_add/team_list/team_claim/team_complete）
 	// 才注册进主 agent——DSH 把团队开关当作「会话拥有的能力选择」
 	// （TeamModeToggle.tsx:1 Session-owned Agent Teams selection），没打开就没有这项能力。
-	teamMode bool
-	steerWork       func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
-	nonStreamingFn  func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
-	noaEnabledFn    func() bool                            // resolver: use experimental noa compaction? (nil = off)
-	maxTokensFn     func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
+	teamMode       bool
+	steerWork      func(intentID int64, msg string) error // engine callback: steer a running work (nil = off)
+	nonStreamingFn func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
+	noaEnabledFn   func() bool                            // resolver: use experimental noa compaction? (nil = off)
+	maxTokensFn    func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
 }
 
 // SetGuard attaches a guard (with user-configured intercept rules) to this agent,
@@ -359,7 +359,7 @@ func (m *MainAgent) ChatUsing(ctx context.Context, prov llm.Provider, taskID int
 		DeepSeekSearchModel:   m.webSearch.DeepSeekModel,
 		WebSearchProxy:        m.webSearch.Proxy,
 		BashEnv:               proxyEnv(m.proxyAddr, m.proxyCACert), // Bash 子命令默认走代理+信任 CA
-		WorkingDir:            mainDir,                              // 本任务工作目录 <workDir>/tasks/<taskID>
+		WorkingDir:            agentDir,                             // 用户目录或默认任务目录；与 Planner/Worker 一致
 		ToolOutputDir:         cmdOutDir(mainDir),
 		MaxTurns:              m.maxTurns,                             // 0 = unlimited (configurable in agent management)
 		Compaction:            compactionConfig(m.compactionWindow()), // long chats stay within the window

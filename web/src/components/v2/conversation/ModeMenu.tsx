@@ -114,7 +114,7 @@ export function ModeMenu(props: ModeMenuProps): React.ReactNode {
         </span>
         <span className={css.label}>计划模式</span>
         <span className={css.hint}>
-          {planMode ? "已开启" : "只侦察，交计划待批准"} · Shift+Tab
+          {planMode ? "已开启" : "先制定计划，批准后执行"} · Shift+Tab
         </span>
       </button>
       <button

@@ -16,24 +16,9 @@
  * `os.RemoveAll`，即整棵子树一起删掉且不可撤销；目录行在列表里显示的就是非空目录
  * （空目录也会同样递归删除），所以「目录 → 含其下所有内容」的警告一律给出。
  */
-import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { toast } from "@/components/v2/settings/Toast";
-import { Button } from "@/vendor/dsh/primitives/Button";
-import { Input } from "@/vendor/dsh/primitives/Input";
-import { Modal } from "@/vendor/dsh/primitives/Modal";
-import {
-  IconChevronRightOutlineRegular,
-  IconDeliverDocRegular,
-  IconDownloadOutlineRegular,
-  IconFolderCloseRegular,
-  IconFolderOpenOutlineRegular,
-  IconProjectAddOutlineRegular,
-  IconRefreshOutlineRegular,
-  IconTrashOutlineRegular,
-  IconUploadOutlineRegular,
-  IconWarningOutlineRegular,
-} from "@/vendor/dsh/primitives/icons/index";
 import type { WorkspaceEntry } from "@/lib/types";
 import {
   createFolder,
@@ -46,6 +31,21 @@ import {
   useWorkspaceDir,
   workspaceCrumbs,
 } from "@/v2/data/workspace-manager";
+import { Button } from "@/vendor/dsh/primitives/Button";
+import { Input } from "@/vendor/dsh/primitives/Input";
+import {
+  IconChevronRightOutlineRegular,
+  IconDeliverDocRegular,
+  IconDownloadOutlineRegular,
+  IconFolderCloseRegular,
+  IconFolderOpenOutlineRegular,
+  IconProjectAddOutlineRegular,
+  IconRefreshOutlineRegular,
+  IconTrashOutlineRegular,
+  IconUploadOutlineRegular,
+  IconWarningOutlineRegular,
+} from "@/vendor/dsh/primitives/icons/index";
+import { Modal } from "@/vendor/dsh/primitives/Modal";
 
 import { WorkspaceFileView } from "./WorkspaceFileView";
 import css from "./workspace.module.css";
@@ -54,9 +54,17 @@ import css from "./workspace.module.css";
  * 渲染工作区文件页。
  * @returns 页头、面包屑、新建文件夹 / 上传 / 刷新入口，当前目录的列表，查看编辑面板与删除确认。
  */
-export function WorkspacePage(): ReactNode {
+export function WorkspacePage(props?: { taskId?: string | null }): ReactNode {
+  const taskId = props?.taskId ?? null;
+  const [scope, setScope] = useState<"task" | "global">(taskId === null ? "global" : "task");
+  const activeTaskId = scope === "task" ? taskId : null;
   const [dir, setDir] = useState("");
-  const state = useWorkspaceDir(dir);
+  const state = useWorkspaceDir(dir, activeTaskId);
+  useEffect(() => {
+    setDir("");
+    setOpenPath(null);
+    setPendingDelete(null);
+  }, []);
 
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [mkdirName, setMkdirName] = useState("");
@@ -89,7 +97,7 @@ export function WorkspacePage(): ReactNode {
     if (name === "" || busy !== null) return;
     setBusy("mkdir");
     setFailure(null);
-    createFolder(joinWorkspacePath(state.path, name))
+    createFolder(joinWorkspacePath(state.path, name), activeTaskId)
       .then(() => {
         setBusy(null);
         setMkdirOpen(false);
@@ -101,7 +109,7 @@ export function WorkspacePage(): ReactNode {
         setBusy(null);
         setFailure(`创建失败：${reason instanceof Error ? reason.message : String(reason)}`);
       });
-  }, [busy, mkdirName, state]);
+  }, [busy, mkdirName, state, activeTaskId]);
 
   const onPick = useCallback(
     (picked: FileList | null): void => {
@@ -110,7 +118,7 @@ export function WorkspacePage(): ReactNode {
       if (files.length === 0) return;
       setBusy("upload");
       setFailure(null);
-      uploadFiles(state.path, files)
+      uploadFiles(state.path, files, activeTaskId)
         .then((result) => {
           setBusy(null);
           toast(`已上传 ${result.uploaded} 个文件`);
@@ -121,7 +129,7 @@ export function WorkspacePage(): ReactNode {
           setFailure(`上传失败：${reason instanceof Error ? reason.message : String(reason)}`);
         });
     },
-    [state],
+    [state, activeTaskId],
   );
 
   const crumbs = useMemo(() => workspaceCrumbs(state.path), [state.path]);
@@ -141,15 +149,18 @@ export function WorkspacePage(): ReactNode {
   }, [state]);
 
   /** 下载一个文件（旧页 page.tsx:261、:304、:323）。 */
-  const downloadEntry = useCallback((entry: WorkspaceEntry): void => {
-    setDownloadingPath(entry.path);
-    setFailure(null);
-    downloadFile(entry.path)
-      .catch((reason: unknown) => {
-        setFailure(`下载失败：${reason instanceof Error ? reason.message : String(reason)}`);
-      })
-      .finally(() => setDownloadingPath(null));
-  }, []);
+  const downloadEntry = useCallback(
+    (entry: WorkspaceEntry): void => {
+      setDownloadingPath(entry.path);
+      setFailure(null);
+      downloadFile(entry.path, activeTaskId)
+        .catch((reason: unknown) => {
+          setFailure(`下载失败：${reason instanceof Error ? reason.message : String(reason)}`);
+        })
+        .finally(() => setDownloadingPath(null));
+    },
+    [activeTaskId],
+  );
 
   const askDelete = useCallback((entry: WorkspaceEntry): void => {
     setDeleteError(null);
@@ -166,7 +177,7 @@ export function WorkspacePage(): ReactNode {
     if (pendingDelete === null || deleting) return;
     setDeleting(true);
     setDeleteError(null);
-    deleteEntry(pendingDelete.path)
+    deleteEntry(pendingDelete.path, activeTaskId)
       .then(() => {
         setDeleting(false);
         setPendingDelete(null);
@@ -177,16 +188,31 @@ export function WorkspacePage(): ReactNode {
         setDeleting(false);
         setDeleteError(`删除失败：${reason instanceof Error ? reason.message : String(reason)}`);
       });
-  }, [pendingDelete, deleting, state]);
+  }, [pendingDelete, deleting, state, activeTaskId]);
 
   return (
     <div data-data-page="workspace" className={css.page}>
       <header className={css.head}>
         <div>
           <h1 className={css.title}>工作区文件</h1>
-          <p className={css.lead}>任务工作目录的文件浏览器：进入子目录、新建文件夹、上传、查看编辑、下载、删除。</p>
+          <p className={css.lead}>浏览当前会话的项目文件，或明确切换到服务端全局产物目录。</p>
         </div>
         <div className={css.headActions} role="toolbar" aria-label="工作区文件动作" data-data-page-toolbar="workspace">
+          <label className={css.scope}>
+            <span className={css.scopeLabel}>文件范围</span>
+            <select
+              aria-label="文件范围"
+              value={scope}
+              disabled={taskId === null}
+              title={taskId === null ? "先在侧栏选择一个会话" : "选择当前任务目录或服务端全局产物"}
+              onChange={(event) => setScope(event.currentTarget.value === "task" ? "task" : "global")}
+            >
+              <option value="task" disabled={taskId === null}>
+                当前会话
+              </option>
+              <option value="global">全局产物</option>
+            </select>
+          </label>
           <Button
             variant="ghost"
             size="sm"
@@ -227,6 +253,10 @@ export function WorkspacePage(): ReactNode {
           </Button>
         </div>
       </header>
+
+      <div className={css.rootLine} title={state.root ?? undefined}>
+        {scope === "task" ? "当前会话目录" : "服务端全局产物"}：{state.root ?? "解析中…"}
+      </div>
 
       <nav className={css.crumbs} aria-label="目录路径" data-workspace-crumbs="">
         {crumbs.map((crumb, index) => {
@@ -302,11 +332,7 @@ export function WorkspacePage(): ReactNode {
                 <tr key={entry.path} data-workspace-row={entry.path} data-workspace-dir={entry.dir ? "" : undefined}>
                   <td className={css.cellName}>
                     <span className={css.glyph} aria-hidden="true">
-                      {entry.dir ? (
-                        <IconFolderCloseRegular size={14} />
-                      ) : (
-                        <IconDeliverDocRegular size={14} />
-                      )}
+                      {entry.dir ? <IconFolderCloseRegular size={14} /> : <IconDeliverDocRegular size={14} />}
                     </span>
                     <button
                       type="button"
@@ -339,8 +365,9 @@ export function WorkspacePage(): ReactNode {
                       <button
                         type="button"
                         className={`${css.iconBtn} ${css.iconBtnDanger}`}
-                        title="删除"
+                        title={entry.protected === true ? "受保护的系统路径不可删除" : "删除"}
                         aria-label={`删除 ${entry.name}`}
+                        disabled={entry.protected === true}
                         onClick={() => askDelete(entry)}
                         data-workspace-delete={entry.path}
                       >
@@ -363,7 +390,13 @@ export function WorkspacePage(): ReactNode {
         description={`在「${state.path === "" ? "工作空间" : state.path}」下创建。`}
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={closeMkdir} disabled={busy === "mkdir"} data-workspace-mkdir-cancel="">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={closeMkdir}
+              disabled={busy === "mkdir"}
+              data-workspace-mkdir-cancel=""
+            >
               取消
             </Button>
             <Button
@@ -397,7 +430,7 @@ export function WorkspacePage(): ReactNode {
         )}
       </Modal>
 
-      <WorkspaceFileView path={openPath} onClose={closeFile} onSaved={afterSaved} />
+      <WorkspaceFileView path={openPath} taskId={activeTaskId} onClose={closeFile} onSaved={afterSaved} />
 
       <Modal
         open={pendingDelete !== null}
@@ -412,7 +445,13 @@ export function WorkspacePage(): ReactNode {
         }
         footer={
           <>
-            <Button variant="outline" size="sm" onClick={cancelDelete} disabled={deleting} data-workspace-delete-cancel="">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={cancelDelete}
+              disabled={deleting}
+              data-workspace-delete-cancel=""
+            >
               取消
             </Button>
             <Button
@@ -431,16 +470,14 @@ export function WorkspacePage(): ReactNode {
           <p style={{ margin: 0, fontFamily: "var(--ds-font-family-code)", overflowWrap: "anywhere" }}>
             {pendingDelete?.path ?? ""}
           </p>
-          {pendingDelete !== null && pendingDelete.dir ? (
+          {pendingDelete?.dir ? (
             <p className={css.confirmWarn} data-workspace-delete-warn="">
               <IconWarningOutlineRegular size={14} aria-hidden="true" />
               <span>这是目录：会连同其下所有文件和子目录一起删除，无法恢复。</span>
             </p>
           ) : null}
           {pendingDelete !== null && !pendingDelete.dir && pendingDelete.size > 0 ? (
-            <p className={css.deleteMeta}>
-              文件大小 {formatFileSize(pendingDelete.size)}。
-            </p>
+            <p className={css.deleteMeta}>文件大小 {formatFileSize(pendingDelete.size)}。</p>
           ) : null}
           {deleteError === null ? null : (
             <p className={css.errorLine} role="alert" data-workspace-delete-error="">

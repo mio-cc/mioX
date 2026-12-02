@@ -559,7 +559,7 @@ export function RightPanel({ onClose, task }: { onClose: () => void; task?: Task
   );
   const findings = findingsState.findings;
   const approvals = useApprovals();
-  const files = useWorkspaceFiles();
+  const files = useWorkspaceFiles(taskId);
   const pendingApprovals = approvals.pending.length;
 
   const [tabByPane, setTabByPane] = React.useState<Record<PaneId, RightPanelTab>>({

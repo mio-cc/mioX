@@ -15,24 +15,26 @@
  * 写操作（重命名 / 置顶）沿用 `v2/data/task-actions.ts` 的已有封装，一对一转发。
  */
 import * as React from "react";
-import { Button } from "@/vendor/dsh/primitives/Button";
-import { Modal } from "@/vendor/dsh/primitives/Modal";
-import { Tag } from "@/vendor/dsh/primitives/Tag";
-import { IconCloseOutlineRegular } from "@/vendor/dsh/primitives/icons/index";
+
 import type { Task } from "@/lib/types";
-import { getTaskDetail, type TaskDetailPhase } from "@/v2/data/task-detail";
 import { pinTask, renameTask } from "@/v2/data/task-actions";
+import { getTaskDetail, type TaskDetailPhase } from "@/v2/data/task-detail";
 import {
   findingsBreakdown,
   formatTaskDuration,
   goalsProgressText,
+  TASK_STATUS_LABEL,
   taskActivityUnix,
   taskDisplayName,
   taskDurationSeconds,
   taskIsPinned,
   taskStatusTone,
-  TASK_STATUS_LABEL,
 } from "@/v2/data/tasks";
+import { Button } from "@/vendor/dsh/primitives/Button";
+import { IconCloseOutlineRegular } from "@/vendor/dsh/primitives/icons/index";
+import { Modal } from "@/vendor/dsh/primitives/Modal";
+import { Tag } from "@/vendor/dsh/primitives/Tag";
+
 import css from "./TaskDetailPanel.module.css";
 
 /** unix 秒 → 本地时间文案；0 / 缺省返回 `—`。 */
@@ -112,7 +114,9 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
         ) : (
           <div className={css.stateError} role="alert">
             读取失败：{error}
-            <Button variant="outline" size="sm" onClick={reload}>重试</Button>
+            <Button variant="outline" size="sm" onClick={reload}>
+              重试
+            </Button>
           </div>
         )}
       </section>
@@ -175,7 +179,9 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
       {phase === "offline" ? (
         <div className={css.stateError} role="alert">
           权威快照读取失败：{error}（下面显示的是列表行里的同一份字段）
-          <Button variant="outline" size="sm" onClick={reload}>重试</Button>
+          <Button variant="outline" size="sm" onClick={reload}>
+            重试
+          </Button>
         </div>
       ) : null}
 
@@ -184,8 +190,16 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
           <span className={css.label}>名称</span>
           <span className={css.value}>
             {taskDisplayName(task)}
-            {pinned ? <Tag tone="info" className={css.inlineTag}>已置顶</Tag> : null}
-            {task.active === true ? <Tag tone="success" className={css.inlineTag}>活动任务</Tag> : null}
+            {pinned ? (
+              <Tag tone="info" className={css.inlineTag}>
+                已置顶
+              </Tag>
+            ) : null}
+            {task.active === true ? (
+              <Tag tone="success" className={css.inlineTag}>
+                活动任务
+              </Tag>
+            ) : null}
           </span>
         </div>
         <div className={css.row}>
@@ -196,9 +210,21 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
           <span className={css.label}>状态</span>
           <span className={css.value}>
             <Tag tone={taskStatusTone(task.status)}>{TASK_STATUS_LABEL[task.status]}</Tag>
-            {task.paused === true ? <Tag tone="warning" className={css.inlineTag}>已暂停</Tag> : null}
-            {task.queued === true ? <Tag tone="info" className={css.inlineTag}>排队中</Tag> : null}
-            {task.stalled === true ? <Tag tone="danger" className={css.inlineTag}>停滞</Tag> : null}
+            {task.paused === true ? (
+              <Tag tone="warning" className={css.inlineTag}>
+                已暂停
+              </Tag>
+            ) : null}
+            {task.queued === true ? (
+              <Tag tone="info" className={css.inlineTag}>
+                排队中
+              </Tag>
+            ) : null}
+            {task.stalled === true ? (
+              <Tag tone="danger" className={css.inlineTag}>
+                停滞
+              </Tag>
+            ) : null}
           </span>
         </div>
         <div className={css.row}>
@@ -208,6 +234,12 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
         <div className={css.row}>
           <span className={css.label}>目标</span>
           <span className={css.value}>{task.goal === "" ? "—" : task.goal}</span>
+        </div>
+        <div className={css.row}>
+          <span className={css.label}>工作目录</span>
+          <span className={`${css.value} ${css.mono}`} title={task.work_dir || "服务端默认任务目录"}>
+            {task.work_dir || "服务端默认任务目录"}
+          </span>
         </div>
         <div className={css.row}>
           <span className={css.label}>目标进度</span>
@@ -229,11 +261,15 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
         </div>
         <div className={css.row}>
           <span className={css.label}>创建时间</span>
-          <span className={css.value}>{formatUnix(task.created_unix) === "—" ? formatIso(task.created_at) : formatUnix(task.created_unix)}</span>
+          <span className={css.value}>
+            {formatUnix(task.created_unix) === "—" ? formatIso(task.created_at) : formatUnix(task.created_unix)}
+          </span>
         </div>
         <div className={css.row}>
           <span className={css.label}>完成时间</span>
-          <span className={css.value}>{formatUnix(task.completed_unix) === "—" ? formatIso(task.completed_at) : formatUnix(task.completed_unix)}</span>
+          <span className={css.value}>
+            {formatUnix(task.completed_unix) === "—" ? formatIso(task.completed_at) : formatUnix(task.completed_unix)}
+          </span>
         </div>
         <div className={css.row}>
           <span className={css.label}>运行时长</span>
@@ -262,26 +298,38 @@ export function TaskDetailPanel({ taskId, fallback, onClose, onChanged }: TaskDe
       </div>
 
       {writeError !== null ? (
-        <div className={css.stateError} role="alert">操作失败：{writeError}</div>
+        <div className={css.stateError} role="alert">
+          操作失败：{writeError}
+        </div>
       ) : null}
 
       <footer className={css.actions}>
-        <Button variant="outline" size="sm" disabled={busy} onClick={openRename}>重命名</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={openRename}>
+          重命名
+        </Button>
         <Button variant="outline" size="sm" disabled={busy} onClick={togglePin}>
           {pinned ? "取消置顶" : "置顶"}
         </Button>
-        <Button variant="ghost" size="sm" disabled={busy || phase === "loading"} onClick={reload}>刷新</Button>
+        <Button variant="ghost" size="sm" disabled={busy || phase === "loading"} onClick={reload}>
+          刷新
+        </Button>
       </footer>
 
       <Modal
         open={renaming}
-        onClose={() => { if (!busy) setRenaming(false); }}
+        onClose={() => {
+          if (!busy) setRenaming(false);
+        }}
         closeLabel="关闭"
         title="重命名任务"
         footer={
           <>
-            <Button variant="outline" disabled={busy} onClick={() => setRenaming(false)}>取消</Button>
-            <Button variant="primary" disabled={renameBlocked} onClick={saveRename}>重命名</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setRenaming(false)}>
+              取消
+            </Button>
+            <Button variant="primary" disabled={renameBlocked} onClick={saveRename}>
+              重命名
+            </Button>
           </>
         }
       >

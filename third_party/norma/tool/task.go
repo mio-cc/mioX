@@ -216,7 +216,11 @@ func withEnv(extra []string) []string {
 // envKey extracts the KEY of a "KEY=value" entry ("" when malformed).
 func envKey(kv string) string {
 	if i := strings.IndexByte(kv, '='); i > 0 {
-		return kv[:i]
+		key := kv[:i]
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(key)
+		}
+		return key
 	}
 	return ""
 }
@@ -883,11 +887,20 @@ func (m *Manager) Cleanup() {
 	}
 	m.KillAll()
 	m.closeAllSessions()
-	if m.dir != "" {
-		_ = os.RemoveAll(filepath.Dir(m.dir)) // <base>/<sessionID>, not just its tasks/
-	}
 	if m.rootCancel != nil {
 		m.rootCancel()
+	}
+	if m.dir != "" {
+		// Process exit and output-handle closure are asynchronous on Windows.
+		// Give the watchers a bounded grace period before removing their files.
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			err := os.RemoveAll(filepath.Dir(m.dir)) // <base>/<sessionID>, not just its tasks/
+			if err == nil || time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	}
 }
 

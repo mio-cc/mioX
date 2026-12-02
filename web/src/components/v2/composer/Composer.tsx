@@ -92,7 +92,7 @@ import { QUEUE_ATTACHMENT_NOTICE, useComposerQueue } from "./useComposerQueue";
 const PLACEHOLDER = "描述你想要构建的内容, / 调用指令, @ 文件或对话";
 
 /** Plan mode copy (DSH `ui-conversation` locale: "描述你的任务以生成计划"). */
-const PLAN_PLACEHOLDER = "描述要评估的目标，先侦察并给出计划";
+const PLAN_PLACEHOLDER = "描述你的目标，先分析并制定计划，批准后再执行";
 
 /**
  * Two Escape presses inside this window stop the running turn. The source's
@@ -185,7 +185,6 @@ export function Composer({
   onPermissionChange,
   taskStatus = null,
   taskPaused = false,
-  onPauseTask,
   onResumeTask,
 }: {
   goalState?: GoalSnapshot | null;
@@ -197,12 +196,10 @@ export function Composer({
   onSent?: () => void;
   permissionLevel?: string;
   onPermissionChange?: (level: string) => void;
-  /** 实时任务状态（Shell 的 1.5s 任务行轮询）：停止键据此决定要不要连规划器/执行者一起停。 */
+  /** 实时任务状态：用于发送前恢复与后台运行提示。 */
   taskStatus?: TaskStatus | null;
   /** 任务已暂停（paused 标记）：下一次发送会先恢复任务。 */
   taskPaused?: boolean;
-  /** 暂停整个任务（规划器、执行者与本轮回复）；失败时 reject。 */
-  onPauseTask?: () => Promise<void>;
   /** 恢复暂停的任务；发送消息前自动调用，失败时 reject。 */
   onResumeTask?: () => Promise<void>;
 }): React.ReactNode {
@@ -237,7 +234,6 @@ export function Composer({
   // task is resumable, so a terminal status never counts as paused.
   const terminal = taskStatus === "done" || taskStatus === "failed" || taskStatus === "timeout";
   const paused = !terminal && (taskPaused || taskStatus === "paused");
-  const pausable = !paused && (taskStatus === "created" || taskStatus === "queued" || taskStatus === "running");
   const taskBusy = running || (!paused && (taskStatus === "running" || taskStatus === "queued"));
   React.useEffect(() => {
     runningRef.current = running;
@@ -344,7 +340,7 @@ export function Composer({
       effortLabel: reasoningEffortLabel(effortChoice !== "" ? effortChoice : (profile.reasoning_effort ?? "")),
     };
   }, [effortChoice, llmResolution.resolution, modelOptions, profilesState.profiles, taskId]);
-  const workspaceState = useWorkspaceFiles();
+  const workspaceState = useWorkspaceFiles(taskId);
   const fileOptions = React.useMemo(
     () => workspaceState.entries.map((entry) => ({ id: entry.path, label: entry.path })),
     [workspaceState.entries],
@@ -376,7 +372,7 @@ export function Composer({
 
   // `@` 下拉的数据源：工作区真实文件 + 记录候选（旧页 mention-textarea.tsx:233-320）。
   const mentionQuery = hit !== null && hit.trigger === "@" ? hit.query : null;
-  const mentions = useFileMentions(mentionQuery, mentionQuery !== null);
+  const mentions = useFileMentions(mentionQuery, mentionQuery !== null, taskId);
 
   // `/` 指令表：`/btw` 只在可插话时出现，且只是兼容提示（真入口是运行中 Enter）。
   const slashCandidates = React.useMemo<readonly TriggerCandidate[]>(() => {
@@ -627,7 +623,7 @@ export function Composer({
         void applyPlanMode(true).then((ok) => {
           if (!ok) return;
           if (message === "") {
-            toast("计划模式已开启：先侦察并给出计划，批准后再执行");
+            toast("计划模式已开启：先分析并制定计划，批准后再执行");
             return;
           }
           // `/plan <message>`: the rest of the draft goes out as this turn's message.
@@ -705,19 +701,16 @@ export function Composer({
   };
 
   /**
-   * Stop = stop the task. A pausable task is paused through `/tasks/{id}/control`:
-   * the backend cancels planner/workers and the main-agent turn together
-   * (`applyTaskControlWithCause` → `cancelTaskChat`). A task that cannot be paused
-   * (terminal) only has the turn to cancel. Queued rows are held (DSH
-   * `keepInbox: true`, `session-controller/src/commands.ts:538`) until the next
-   * explicit send. A failed request surfaces through the notice row.
+   * Stop cancels only this chat turn. Planner/Worker keep running; pausing the
+   * whole task is a separate explicit task-control action. Queued rows stay
+   * until the next explicit send. Failures surface in the notice row.
    */
   const stop = (): void => {
     if (stopping || taskId === null) return;
     queue.noteStop();
     setStopping(true);
     setSendError(null);
-    const halt = pausable && onPauseTask !== undefined ? onPauseTask() : chatRun.stop();
+    const halt = chatRun.stop();
     halt
       .then(() => {
         // Still running: the polls own the switch back to Send. Already idle

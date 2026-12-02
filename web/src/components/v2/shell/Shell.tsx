@@ -31,9 +31,8 @@ import type { SettingsSectionId } from "@/components/v2/settings/SettingsDialog"
 import { SettingsDialog } from "@/components/v2/settings/SettingsDialog";
 import { ToastHost, toast } from "@/components/v2/settings/Toast";
 import { CommandPalette } from "@/components/v2/shell/CommandPalette";
-import { Modal } from "@/vendor/dsh/primitives/Modal";
-import { Button } from "@/vendor/dsh/primitives/Button";
 import { MioxMark } from "@/components/v2/sidebar/MioxMark";
+import { NativeDirPicker } from "@/components/v2/sidebar/NativeDirPicker";
 import { NewTaskPage } from "@/components/v2/sidebar/NewTaskPage";
 import type { Session } from "@/components/v2/sidebar/SessionRow";
 import type { TaskListView } from "@/components/v2/sidebar/TaskArchiveView";
@@ -43,6 +42,7 @@ import { TaskCategoryGroups } from "@/components/v2/sidebar/TaskCategoryGroups";
 import { TaskDetailPanel } from "@/components/v2/sidebar/TaskDetailPanel";
 import { TaskList } from "@/components/v2/sidebar/TaskList";
 import { TaskSelectToggle } from "@/components/v2/sidebar/TaskSelectToggle";
+import { WorkspacePage } from "@/components/v2/workspace/WorkspacePage";
 import type { Task } from "@/lib/types";
 import { useActivities } from "@/v2/data/activity";
 import { useChatRun } from "@/v2/data/chat-run";
@@ -60,7 +60,6 @@ import {
   setTaskPermissionLevel,
   setTaskPlanMode,
 } from "@/v2/data/task-actions";
-import { NativeDirPicker } from "@/components/v2/sidebar/NativeDirPicker";
 import { groupTasksByCategory, moveTaskToCategory } from "@/v2/data/task-categories";
 import { useTaskCategories } from "@/v2/data/task-create";
 import { setTaskTeamMode } from "@/v2/data/task-mode";
@@ -83,6 +82,7 @@ import {
   shouldAutoCollapse,
 } from "@/v2/layout/columns";
 import { SlotProvider, useSlotRegister } from "@/v2/slots";
+import { Button } from "@/vendor/dsh/primitives/Button";
 import {
   IconAppsAddOutlineRegular,
   IconChevronsUpDownOutlineRegular,
@@ -97,6 +97,7 @@ import {
   IconSettingsOutlineRegular,
 } from "@/vendor/dsh/primitives/icons/index";
 import { Menu, type MenuEntry } from "@/vendor/dsh/primitives/Menu";
+import { Modal } from "@/vendor/dsh/primitives/Modal";
 import { Tooltip } from "@/vendor/dsh/primitives/Tooltip";
 
 import css from "./Shell.module.css";
@@ -531,7 +532,9 @@ export function Shell(): React.ReactNode {
   // and the main-area body read the same sorted list, so a page unit registers one
   // entry and never touches this shell.
   const navPages = listMainPages();
-  const ActivePageBody = activePage?.Component ?? null;
+  const ActivePageBody = activePage === null ? null : activePage.id === "workspace"
+    ? () => <WorkspacePage taskId={active} />
+    : activePage.Component;
 
   // Real running-task roster behind the header's background-jobs chip: the
   // polled snapshot leads and the gesture-driven sidebar snapshot is the
@@ -543,7 +546,9 @@ export function Shell(): React.ReactNode {
     const next = activeTask?.plan_mode !== true;
     void setTaskPlanMode(active, next)
       .then(() => taskState.reload())
-      .catch((reason: unknown) => toast(`计划模式切换失败：${reason instanceof Error ? reason.message : String(reason)}`));
+      .catch((reason: unknown) =>
+        toast(`计划模式切换失败：${reason instanceof Error ? reason.message : String(reason)}`),
+      );
   };
 
   // Team mode is the second, independent Session flag (`PATCH /tasks/{id}/team-mode`):
@@ -554,7 +559,15 @@ export function Shell(): React.ReactNode {
     const next = activeTask?.team_mode !== true;
     void setTaskTeamMode(active, next)
       .then(() => taskState.reload())
-      .catch((reason: unknown) => toast(`团队模式切换失败：${reason instanceof Error ? reason.message : String(reason)}`));
+      .catch((reason: unknown) =>
+        toast(`团队模式切换失败：${reason instanceof Error ? reason.message : String(reason)}`),
+      );
+  };
+
+  const beginNewTask = (): void => {
+    setSelectedWorkDir(null);
+    setPendingCategoryId(null);
+    setNewTaskOpen(true);
   };
 
   // After the selected task leaves the list (archive/delete), land on the next
@@ -609,7 +622,9 @@ export function Shell(): React.ReactNode {
           if (active === id) selectFallbackTask(id);
           taskState.reload();
         })
-        .catch((reason: unknown) => toast(`删除任务失败：${reason instanceof Error ? reason.message : String(reason)}`));
+        .catch((reason: unknown) =>
+          toast(`删除任务失败：${reason instanceof Error ? reason.message : String(reason)}`),
+        );
       return;
     }
     if (patch.pinned !== undefined) {
@@ -708,14 +723,7 @@ export function Shell(): React.ReactNode {
         {railTip(
           "new-session",
           "新会话",
-          <button
-            type="button"
-            className={css.newSessionBtn}
-            aria-label="新会话"
-            onClick={() => {
-              setNewTaskOpen(true);
-            }}
-          >
+          <button type="button" className={css.newSessionBtn} aria-label="新会话" onClick={beginNewTask}>
             <IconNewChatOutlineRegular size={rail ? 18 : 16} />
             {wide ? <span>新会话</span> : null}
           </button>,
@@ -989,6 +997,7 @@ export function Shell(): React.ReactNode {
                     onNewSessionInCategory={(categoryId) => {
                       // DSH ProjectRow 的行内 startSession：在指定分类下新建任务。
                       // 走同一个 launch page，NewTaskPage 创建后调 setTaskCategory 绑分类。
+                      setSelectedWorkDir(null);
                       setPendingCategoryId(categoryId);
                       setNewTaskOpen(true);
                     }}
@@ -1016,13 +1025,7 @@ export function Shell(): React.ReactNode {
                 ) : sessions.length === 0 ? (
                   <div className={css.emptyRow}>
                     <span>还没有会话</span>
-                    <button
-                      type="button"
-                      className={css.linkBtn}
-                      onClick={() => {
-                        setNewTaskOpen(true);
-                      }}
-                    >
+                    <button type="button" className={css.linkBtn} onClick={beginNewTask}>
                       新建一个
                     </button>
                   </div>
@@ -1103,6 +1106,7 @@ export function Shell(): React.ReactNode {
   const launchVisible = newTaskOpen || (active === null && activePage === null);
   const launchCreated = (id: string): void => {
     setNewTaskOpen(false);
+    setSelectedWorkDir(null);
     setDrawerOpen(false);
     selectPage(null);
     setActive(id);
@@ -1113,7 +1117,9 @@ export function Shell(): React.ReactNode {
           setPendingCategoryId(null);
           taskState.reload();
         })
-        .catch((reason: unknown) => toast(`分类设置失败：${reason instanceof Error ? reason.message : String(reason)}`));
+        .catch((reason: unknown) =>
+          toast(`分类设置失败：${reason instanceof Error ? reason.message : String(reason)}`),
+        );
       return;
     }
     taskState.reload();
@@ -1135,7 +1141,7 @@ export function Shell(): React.ReactNode {
               <IconPanelLeftOutlineRegular size={18} />
             </button>
           ) : null}
-          <NewTaskPage onCreated={launchCreated} />
+          <NewTaskPage onCreated={launchCreated} initialDraft={{ workDir: selectedWorkDir }} />
         </>
       );
     }
@@ -1192,7 +1198,9 @@ export function Shell(): React.ReactNode {
             setPinned: (id, pinned) => {
               void pinTask(id, pinned)
                 .then(() => taskState.reload())
-                .catch((reason: unknown) => toast(`置顶失败：${reason instanceof Error ? reason.message : String(reason)}`));
+                .catch((reason: unknown) =>
+                  toast(`置顶失败：${reason instanceof Error ? reason.message : String(reason)}`),
+                );
             },
             archive: (id) => {
               void archiveTasks([id])
@@ -1200,7 +1208,9 @@ export function Shell(): React.ReactNode {
                   if (active === id) selectFallbackTask(id);
                   taskState.reload();
                 })
-                .catch((reason: unknown) => toast(`归档失败：${reason instanceof Error ? reason.message : String(reason)}`));
+                .catch((reason: unknown) =>
+                  toast(`归档失败：${reason instanceof Error ? reason.message : String(reason)}`),
+                );
             },
             remove: async (id) => {
               await deleteTask(id, {
@@ -1235,7 +1245,6 @@ export function Shell(): React.ReactNode {
               chatRun={chatRun}
               taskStatus={liveActiveTask?.status ?? null}
               taskPaused={liveActiveTask?.paused === true}
-              onPauseTask={active === null ? undefined : () => pauseTask(active)}
               onResumeTask={active === null ? undefined : () => resumeTask(active)}
               onSent={() => activityState.reload()}
               permissionLevel={activeTask?.permission_level ?? "auto"}

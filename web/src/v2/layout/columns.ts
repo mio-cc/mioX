@@ -57,17 +57,13 @@ export function computeColumns(input: ColumnInput): Columns {
     return { sidebar: 0, center: input.viewport, right: 0, drawer: true };
   }
 
-  const sidebar = input.sidebarCollapsed
-    ? SIDEBAR_COLLAPSED
-    : clamp(input.sidebarExpanded, SIDEBAR_MIN, SIDEBAR_MAX);
+  const sidebar = input.sidebarCollapsed ? SIDEBAR_COLLAPSED : clamp(input.sidebarExpanded, SIDEBAR_MIN, SIDEBAR_MAX);
 
-  let right = 0;
-  if (input.rightOpen) {
-    right = clamp(input.rightWidth, RIGHTBAR_MIN, input.viewport * RIGHTBAR_MAX_RATIO);
-    // Narrow the right panel before touching the center.
-    const overflow = sidebar + right + CENTER_MIN - input.viewport;
-    if (overflow > 0) right = Math.max(0, right - overflow);
-  }
+  const available = input.viewport - sidebar - CENTER_MIN;
+  const right =
+    input.rightOpen && available >= RIGHTBAR_MIN
+      ? Math.min(available, clamp(input.rightWidth, RIGHTBAR_MIN, input.viewport * RIGHTBAR_MAX_RATIO))
+      : 0;
 
   const center = Math.max(0, input.viewport - sidebar - right);
   return { sidebar, center, right, drawer: false };

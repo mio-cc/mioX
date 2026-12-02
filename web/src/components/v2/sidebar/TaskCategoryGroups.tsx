@@ -141,7 +141,7 @@ export function TaskCategoryGroups({
 
   return (
     <div className={css.wrap} data-task-category-groups="">
-      {groups.map((group) => {
+      {groups.filter((group) => group.tasks.length > 0).map((group) => {
         const isCollapsed = collapsed.includes(group.key);
         return (
           <section className={css.group} key={group.key} data-task-category-group={group.key}>

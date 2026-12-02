@@ -14,17 +14,18 @@
  */
 import * as React from "react";
 
-import { toast } from "@/components/v2/settings/Toast";
 import { SelectMenu } from "@/components/v2/settings/SelectMenu";
-import { bindTaskProfiles, useTaskCategories } from "@/v2/data/task-create";
-import { useTaskTemplates } from "@/v2/data/task-categories";
+import { toast } from "@/components/v2/settings/Toast";
 import { useLlmProfiles } from "@/v2/data/llm-profiles";
 import { createTask } from "@/v2/data/task-actions";
+import { useTaskTemplates } from "@/v2/data/task-categories";
+import { bindTaskProfiles, useTaskCategories } from "@/v2/data/task-create";
 import { Button } from "@/vendor/dsh/primitives/Button";
 import { Modal } from "@/vendor/dsh/primitives/Modal";
 import { Switch } from "@/vendor/dsh/primitives/Switch";
+
+import { NativeDirPicker } from "./NativeDirPicker";
 import css from "./NewTaskDialog.module.css";
-import { DirPicker } from "./DirPicker";
 
 /** 「不指定生效模型」的选项值。 */
 const NO_ACTIVE = "none";
@@ -105,7 +106,9 @@ export function NewTaskDialog({
     }
     setDescription(template.description);
     setGoal(template.goal);
-    setCategoryId(template.category_id === undefined || template.category_id === null ? "none" : String(template.category_id));
+    setCategoryId(
+      template.category_id === undefined || template.category_id === null ? "none" : String(template.category_id),
+    );
     setTemplateId(String(template.id));
     setPendingTemplate(null);
   };
@@ -222,7 +225,9 @@ export function NewTaskDialog({
           <div className={css.field}>
             <span className={css.label}>模型（可多选，留空用全局默认）</span>
             {profiles.phase === "loading" ? <span className={css.hint}>加载模型配置…</span> : null}
-            {profiles.phase === "offline" ? <span className={css.hint}>模型配置读取失败，创建时使用默认配置。</span> : null}
+            {profiles.phase === "offline" ? (
+              <span className={css.hint}>模型配置读取失败，创建时使用默认配置。</span>
+            ) : null}
             {profiles.phase === "ready" && profiles.profiles.length === 0 ? (
               <span className={css.hint}>还没有配置模型。</span>
             ) : null}
@@ -259,12 +264,7 @@ export function NewTaskDialog({
 
           <div className={css.inlineRow}>
             <span className={css.label}>分类</span>
-            <SelectMenu
-              ariaLabel="任务分类"
-              value={categoryId}
-              options={categoryOptions}
-              onChange={setCategoryId}
-            />
+            <SelectMenu ariaLabel="任务分类" value={categoryId} options={categoryOptions} onChange={setCategoryId} />
           </div>
 
           <div className={css.inlineRow}>
@@ -327,12 +327,7 @@ export function NewTaskDialog({
         </div>
       </Modal>
 
-      <DirPicker
-        open={dirOpen}
-        initial={workDir}
-        onClose={() => setDirOpen(false)}
-        onPick={setWorkDir}
-      />
+      <NativeDirPicker open={dirOpen} initial={workDir} onClose={() => setDirOpen(false)} onPick={setWorkDir} />
 
       <Modal
         open={pendingTemplate !== null}
@@ -342,7 +337,9 @@ export function NewTaskDialog({
         description="当前已填写的描述、目标和分类会被所选模板的内容替换。"
         footer={
           <>
-            <Button variant="outline" onClick={() => setPendingTemplate(null)}>取消</Button>
+            <Button variant="outline" onClick={() => setPendingTemplate(null)}>
+              取消
+            </Button>
             <Button
               variant="primary"
               onClick={() => {

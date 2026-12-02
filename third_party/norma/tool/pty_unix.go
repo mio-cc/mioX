@@ -17,3 +17,9 @@ func startPTY(cmd *exec.Cmd, rows, cols int) (*os.File, error) {
 }
 
 func ptySupported() bool { return true }
+
+func pipeSupported() bool { return false }
+
+func startSessionPipe(_ *exec.Cmd) (sessionStream, error) {
+	return nil, os.ErrInvalid
+}

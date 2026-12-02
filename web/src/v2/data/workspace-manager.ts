@@ -30,6 +30,7 @@ export interface WorkspaceDirState {
   phase: WorkspaceDirPhase;
   /** 后端回显的当前目录（工作区相对路径，根目录为空串）。 */
   path: string;
+  root: string | null;
   entries: WorkspaceEntry[];
   error: string | null;
   reload: () => void;
@@ -40,12 +41,13 @@ export interface WorkspaceDirState {
  * @param path - 工作区相对路径；空串是根目录；不传 `null` 表示本次不请求。
  * @returns 阶段、回显路径、条目、错误与重新读取。
  */
-export function useWorkspaceDir(path: string | null): WorkspaceDirState {
+export function useWorkspaceDir(path: string | null, taskId?: string | null): WorkspaceDirState {
   const [phase, setPhase] = useState<WorkspaceDirPhase>("loading");
   const [current, setCurrent] = useState("");
+  const [root, setRoot] = useState<string | null>(null);
   const [entries, setEntries] = useState<WorkspaceEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
+  const [_tick, setTick] = useState(0);
 
   useEffect(() => {
     if (path === null) return;
@@ -53,11 +55,12 @@ export function useWorkspaceDir(path: string | null): WorkspaceDirState {
     setPhase("loading");
     setError(null);
     api
-      .workspaceList(path)
+      .workspaceList(path, taskId)
       .then((value: WorkspaceListing) => {
         if (!alive) return;
         setEntries(value.entries ?? []);
         setCurrent(value.path ?? path);
+        setRoot(value.root ?? null);
         setPhase("ready");
       })
       .catch((reason: unknown) => {
@@ -68,10 +71,10 @@ export function useWorkspaceDir(path: string | null): WorkspaceDirState {
     return () => {
       alive = false;
     };
-  }, [path, tick]);
+  }, [path, taskId]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { phase, path: current, entries, error, reload };
+  return { phase, path: current, root, entries, error, reload };
 }
 
 /**
@@ -79,8 +82,8 @@ export function useWorkspaceDir(path: string | null): WorkspaceDirState {
  * @param path - 工作区相对路径，例如 `a/b`。
  * @returns 后端确认的路径；失败时抛出带后端信息的 Error。
  */
-export function createFolder(path: string): Promise<{ ok: boolean; path: string }> {
-  return api.workspaceMkdir(path);
+export function createFolder(path: string, taskId?: string | null): Promise<{ ok: boolean; path: string }> {
+  return api.workspaceMkdir(path, taskId);
 }
 
 /**
@@ -89,8 +92,8 @@ export function createFolder(path: string): Promise<{ ok: boolean; path: string 
  * @param files - 用户选择的文件。
  * @returns 后端报告的上传数量。
  */
-export function uploadFiles(dir: string, files: File[]): Promise<{ uploaded: number }> {
-  return api.workspaceUpload(dir, files);
+export function uploadFiles(dir: string, files: File[], taskId?: string | null): Promise<{ uploaded: number }> {
+  return api.workspaceUpload(dir, files, taskId);
 }
 
 /**
@@ -156,12 +159,12 @@ export interface WorkspaceFileState {
  * @param path - 工作区相对路径；`null` 表示本次不读取。
  * @returns 阶段、回显路径、读取结果、错误与重新读取。
  */
-export function useWorkspaceFile(path: string | null): WorkspaceFileState {
+export function useWorkspaceFile(path: string | null, taskId?: string | null): WorkspaceFileState {
   const [phase, setPhase] = useState<WorkspaceFilePhase>("loading");
   const [current, setCurrent] = useState("");
   const [file, setFile] = useState<WorkspaceFile | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [tick, setTick] = useState(0);
+  const [_tick, setTick] = useState(0);
 
   useEffect(() => {
     if (path === null) return;
@@ -170,7 +173,7 @@ export function useWorkspaceFile(path: string | null): WorkspaceFileState {
     setError(null);
     setFile(null);
     api
-      .workspaceRead(path)
+      .workspaceRead(path, taskId)
       .then((value: WorkspaceFile) => {
         if (!alive) return;
         setFile(value);
@@ -186,7 +189,7 @@ export function useWorkspaceFile(path: string | null): WorkspaceFileState {
     return () => {
       alive = false;
     };
-  }, [path, tick]);
+  }, [path, taskId]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
   return { phase, path: current, file, error, reload };
@@ -198,6 +201,7 @@ export function useWorkspaceFile(path: string | null): WorkspaceFileState {
  * @returns 不可编辑的原因文案；可编辑时为 null。
  */
 export function workspaceReadOnlyReason(file: WorkspaceFile): string | null {
+  if (file.protected === true) return "该路径受保护，不能在文件管理器中修改。";
   if (file.too_large === true) return "文件超过 2 MiB，不提供在线预览/编辑（可以下载）。";
   if (file.binary) return "二进制内容（含 NUL 字节或不是合法 UTF-8），不提供在线预览/编辑（可以下载）。";
   return null;
@@ -209,8 +213,12 @@ export function workspaceReadOnlyReason(file: WorkspaceFile): string | null {
  * @param content - textarea 里的完整正文。
  * @returns 后端确认结果；失败时抛出带后端信息的 Error。
  */
-export function writeFile(path: string, content: string): Promise<{ ok: boolean; path: string }> {
-  return api.workspaceWrite(path, content);
+export function writeFile(
+  path: string,
+  content: string,
+  taskId?: string | null,
+): Promise<{ ok: boolean; path: string }> {
+  return api.workspaceWrite(path, content, taskId);
 }
 
 /**
@@ -220,8 +228,8 @@ export function writeFile(path: string, content: string): Promise<{ ok: boolean;
  * @param path - 工作区相对路径。
  * @returns 后端确认结果；失败时抛出带后端信息的 Error。
  */
-export function deleteEntry(path: string): Promise<{ ok: boolean }> {
-  return api.workspaceDelete(path);
+export function deleteEntry(path: string, taskId?: string | null): Promise<{ ok: boolean }> {
+  return api.workspaceDelete(path, taskId);
 }
 
 /**
@@ -229,8 +237,8 @@ export function deleteEntry(path: string): Promise<{ ok: boolean }> {
  * @param path - 工作区相对路径（必须是文件，目录会 404）。
  * @returns 浏览器下载动作完成的 Promise；失败时抛出 Error。
  */
-export function downloadFile(path: string): Promise<void> {
-  return api.workspaceDownload(path);
+export function downloadFile(path: string, taskId?: string | null): Promise<void> {
+  return api.workspaceDownload(path, taskId);
 }
 
 /**

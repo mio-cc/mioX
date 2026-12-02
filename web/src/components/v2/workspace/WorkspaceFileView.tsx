@@ -17,14 +17,6 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import { toast } from "@/components/v2/settings/Toast";
-import { Button } from "@/vendor/dsh/primitives/Button";
-import { Modal } from "@/vendor/dsh/primitives/Modal";
-import { Tag } from "@/vendor/dsh/primitives/Tag";
-import {
-  IconDownloadOutlineRegular,
-  IconSaveOutlineRegular,
-  IconWarningOutlineRegular,
-} from "@/vendor/dsh/primitives/icons/index";
 import {
   downloadFile,
   formatFileSize,
@@ -32,12 +24,21 @@ import {
   workspaceReadOnlyReason,
   writeFile,
 } from "@/v2/data/workspace-manager";
+import { Button } from "@/vendor/dsh/primitives/Button";
+import {
+  IconDownloadOutlineRegular,
+  IconSaveOutlineRegular,
+  IconWarningOutlineRegular,
+} from "@/vendor/dsh/primitives/icons/index";
+import { Modal } from "@/vendor/dsh/primitives/Modal";
+import { Tag } from "@/vendor/dsh/primitives/Tag";
 
 import css from "./workspace.module.css";
 
 export interface WorkspaceFileViewProps {
   /** 要查看的文件路径；null 时关闭面板。 */
   path: string | null;
+  taskId?: string | null;
   /** 关闭面板。 */
   onClose: () => void;
   /** 保存成功后通知外层重读目录（旧页 page.tsx:124 的 `load(path)`）。 */
@@ -49,8 +50,8 @@ export interface WorkspaceFileViewProps {
  * @param props - 目标路径、关闭回调、保存成功回调。
  * @returns 面板（`path` 为 null 时不渲染内容）。
  */
-export function WorkspaceFileView({ path, onClose, onSaved }: WorkspaceFileViewProps): ReactNode {
-  const state = useWorkspaceFile(path);
+export function WorkspaceFileView({ path, taskId = null, onClose, onSaved }: WorkspaceFileViewProps): ReactNode {
+  const state = useWorkspaceFile(path, taskId);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -78,7 +79,7 @@ export function WorkspaceFileView({ path, onClose, onSaved }: WorkspaceFileViewP
     if (loaded === null || saving || readOnlyReason !== null) return;
     setSaving(true);
     setFailure(null);
-    writeFile(loaded.path, draft)
+    writeFile(loaded.path, draft, taskId)
       .then(() => {
         setSaving(false);
         toast("已保存");
@@ -89,18 +90,18 @@ export function WorkspaceFileView({ path, onClose, onSaved }: WorkspaceFileViewP
         setSaving(false);
         setFailure(`保存失败：${reason instanceof Error ? reason.message : String(reason)}`);
       });
-  }, [loaded, saving, readOnlyReason, draft, onSaved, state]);
+  }, [loaded, saving, readOnlyReason, draft, onSaved, state, taskId]);
 
   const download = useCallback((): void => {
     if (loaded === null || downloading) return;
     setDownloading(true);
     setFailure(null);
-    downloadFile(loaded.path)
+    downloadFile(loaded.path, taskId)
       .catch((reason: unknown) => {
         setFailure(`下载失败：${reason instanceof Error ? reason.message : String(reason)}`);
       })
       .finally(() => setDownloading(false));
-  }, [loaded, downloading]);
+  }, [loaded, downloading, taskId]);
 
   const sizeText = useMemo(() => (loaded === null ? "" : formatFileSize(loaded.size)), [loaded]);
 
@@ -139,7 +140,7 @@ export function WorkspaceFileView({ path, onClose, onSaved }: WorkspaceFileViewP
     <Modal
       open={path !== null}
       onClose={close}
-      title={path === null ? "文件" : path}
+      title={path ?? "文件"}
       closeLabel="关闭"
       description={loaded === null ? undefined : `${sizeText}${readOnlyReason === null ? "" : " · 只读"}`}
       footer={footer ?? undefined}

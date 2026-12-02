@@ -33,7 +33,7 @@ export interface PlanModeToggleProps {
  */
 export function PlanModeToggle({ on, busy, nextTurn, disabled = false, onToggle, onMouseDown }: PlanModeToggleProps): React.ReactNode {
   const active = on === true;
-  const label = active ? "退出计划模式" : "开启计划模式：先侦察并给出计划，批准后再执行";
+  const label = active ? "退出计划模式" : "开启计划模式：先分析并制定计划，批准后再执行";
   return (
     <span className={css.planWrap}>
       <Tooltip label={label} shortcutKeys={["Shift", "Tab"]} side="top">
