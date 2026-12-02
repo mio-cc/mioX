@@ -11,7 +11,8 @@ __pycache__/
 
 # frontend
 web/node_modules/
-web/.next/
+web/.next*/
+/.zcode/
 web/tsconfig.tsbuildinfo
 web/next-env.d.ts
 *.local
@@ -24,8 +25,9 @@ web/next-env.d.ts
 *.swp
 *.swo
 
-# docs
-/docs/
+# local notes and evidence; engineering documentation is versioned
+/docs/local/
+/docs/**/.screenshots/
 
 # os
 .DS_Store
