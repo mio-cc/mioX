@@ -39,7 +39,7 @@
 import * as React from "react";
 
 import { toast } from "@/components/v2/settings/Toast";
-import type { GoalSnapshot, TaskStatus } from "@/lib/types";
+import type { GoalSnapshot, Task, TaskStatus } from "@/lib/types";
 import type { ChatRunState } from "@/v2/data/chat-run";
 import { sendChat } from "@/v2/data/chat-send";
 import { useComposerAttachments } from "@/v2/data/composer-attachments";
@@ -51,6 +51,7 @@ import type { GoalActions } from "@/v2/data/goal";
 import { clearTaskGoal, pauseTaskGoal, resumeTaskGoal, setTaskGoal } from "@/v2/data/goal";
 import { reloadPlanState, usePlanMode } from "@/v2/data/plan-review";
 import { profilesToOptions, reasoningEffortLabel } from "@/v2/data/llm-map";
+import { bindTaskProfiles } from "@/v2/data/task-create";
 import { setTurnEffort, turnEffortFor, useTurnEffort } from "@/v2/data/turn-effort";
 import { useLlmProfiles } from "@/v2/data/llm-profiles";
 import { useTaskLlmResolution } from "@/v2/data/task-llm";
@@ -179,6 +180,7 @@ export function Composer({
   goalActions,
   goalProgress = null,
   taskId = null,
+  task = null,
   chatRun = IDLE_CHAT_RUN,
   onSent,
   permissionLevel = "auto",
@@ -192,6 +194,7 @@ export function Composer({
   /** 验收项进度（任务行 goals_met / goals_total），显示在目标条上。 */
   goalProgress?: GoalProgress | null;
   taskId?: string | null;
+  task?: Task | null;
   chatRun?: ChatRunState;
   onSent?: () => void;
   permissionLevel?: string;
@@ -325,6 +328,28 @@ export function Composer({
   // 当前任务生效的 profile（关注 mainagent 一路）：解析失败/无 profile 时不显示强度，
   // 也不改选模型的旧默认（第一条 = 全局默认配置）。
   const llmResolution = useTaskLlmResolution(taskId);
+  const [modelBusy, setModelBusy] = React.useState(false);
+  const [modelError, setModelError] = React.useState<string | null>(null);
+  const [modelConfirmOpen, setModelConfirmOpen] = React.useState(false);
+  const changeModel = (id: string): void => {
+    if (task === null || modelBusy || running || sending) {
+      setModelConfirmOpen(true);
+      return;
+    }
+    const activeId = Number(id);
+    if (!Number.isSafeInteger(activeId) || activeId <= 0) return;
+    setModelBusy(true);
+    setModelError(null);
+    const chain = task.llm_profile_ids ?? [];
+    const nextChain = chain.includes(activeId) ? chain : [activeId, ...chain];
+    void bindTaskProfiles(task.id, nextChain, activeId)
+      .then(() => {
+        llmResolution.reload();
+        toast("已切换模型，将从下一轮请求生效");
+      })
+      .catch((reason: unknown) => setModelError(reason instanceof Error ? reason.message : String(reason)))
+      .finally(() => setModelBusy(false));
+  };
   // Effort chosen in this menu's 推理等级 pane ("" = Default); remembered per task
   // and sent with every chat turn as reasoning_effort (v2/data/turn-effort.ts).
   // Before this the pane only moved a local check mark: nothing was sent, and the
@@ -913,7 +938,7 @@ export function Composer({
   // turn at that moment. mioX has no continuable-child arm here; the pure
   // sending window (request out, run not yet observed) keeps the DSH spinner.
   const interruptVisible = running && sending;
-  const notice = sendError ?? chatRun.error;
+  const notice = sendError ?? modelError ?? chatRun.error;
   // An undecided plan review takes the input's place (DSH: a pending interaction
   // replaces the InputBar). The composer stays mounted underneath, hidden, so the
   // draft, attachments and queue survive the review.
@@ -1115,6 +1140,8 @@ export function Composer({
                 models={modelOptions}
                 phase={profilesState.phase}
                 value={activeModelId ?? undefined}
+                busy={modelBusy}
+                onChange={changeModel}
                 effort={effortLabel}
                 effortChoice={effortChoice}
                 onEffortChange={taskId === null ? undefined : (value) => setTurnEffort(taskId, value)}
@@ -1184,6 +1211,17 @@ export function Composer({
         {/* 插话不可用时（/btw 兼容路径敲进空闲会话）的原因提示；Enter 本身不会走到这。 */}
         <SideQuestionNotice reason={steerNotice} onDismiss={() => setSteerNotice(null)} />
       </div>
+
+      <Modal
+        open={modelConfirmOpen}
+        onClose={() => setModelConfirmOpen(false)}
+        closeLabel="关闭"
+        title="当前请求正在运行"
+        description="为避免本轮上下文和模型不一致，请等待本轮结束或先停止生成，再切换模型。当前模型没有被修改。"
+        footer={<Button variant="primary" onClick={() => setModelConfirmOpen(false)}>知道了</Button>}
+      >
+        <span />
+      </Modal>
 
       <Modal
         open={confirmFull}

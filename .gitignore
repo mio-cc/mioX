@@ -80,3 +80,5 @@ web/.v2run.*
 /.tmp/
 /.localrun/
 /tools/
+/artex-verify.exe
+/artex-verify.exe~

@@ -152,6 +152,7 @@ export function ConversationContent(props: ConversationContentProps): ReactNode 
               task={props.task}
               activities={props.activities}
               activityPhase={props.activityPhase}
+              preview={props.preview}
               conversationId={props.task?.id ?? null}
               chatRunning={props.chatRunning === true}
               lane={lane}

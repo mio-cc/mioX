@@ -45,6 +45,7 @@ import { TaskSelectToggle } from "@/components/v2/sidebar/TaskSelectToggle";
 import { WorkspacePage } from "@/components/v2/workspace/WorkspacePage";
 import type { Task } from "@/lib/types";
 import { useActivities } from "@/v2/data/activity";
+import { useAppearance } from "@/v2/data/appearance";
 import { useChatRun } from "@/v2/data/chat-run";
 import { useTaskGoal } from "@/v2/data/goal";
 import type { MainPage } from "@/v2/data/pages";
@@ -216,7 +217,7 @@ export function Shell(): React.ReactNode {
   // 选中的路径成为下一个任务的 workDir。替代旧版的「输入名字→mkdir」步骤。
   const [mkdirOpen, setMkdirOpen] = useState(false);
   const [selectedWorkDir, setSelectedWorkDir] = useState<string | null>(null);
-  const [dark, setDark] = useState(false);
+  const { dark, toggleDark } = useAppearance();
   // P1:E5 命令面板（Ctrl / Cmd+K）。打开是纯本地动作，结果全部来自页面注册表与
   // 真实的 `GET /tasks`，面板自己不新增请求。
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -311,7 +312,7 @@ export function Shell(): React.ReactNode {
   // Single owner of the backend run poll: the composer's Stop seat and the
   // stream-tail status row both read this one state object, so `chat/status`
   // keeps exactly one 1300ms poll chain for the selected task.
-  const chatRun = useChatRun(active);
+  const chatRun = useChatRun(active, activityState.activities);
   // Task-level `/goal` target of the selected task: the strip above the composer
   // renders from this snapshot, and its edit/pause/resume/clear actions live here
   // so the composer stays a pure view (`v2/data/goal.ts`).
@@ -415,16 +416,9 @@ export function Shell(): React.ReactNode {
     }
   }, [setSettingsOpen, setSettingsSection]);
 
-  // Dark theme is a body attribute in the ported theme, matching what the real
-  // theme presenter toggles; restore the stored choice, then keep both in sync.
-  useEffect(() => {
-    setDark(window.localStorage.getItem("miox.v2.dark") === "1");
-  }, []);
-  useEffect(() => {
-    if (dark) document.body.setAttribute("data-ds-dark-theme", "");
-    else document.body.removeAttribute("data-ds-dark-theme");
-    window.localStorage.setItem("miox.v2.dark", dark ? "1" : "0");
-  }, [dark]);
+  // Dark theme is owned by the shared preference store, including system-mode
+  // changes and the DSH body attribute. The settings dialog uses the same state.
+
 
   // Back/Forward are history navigations, not page renders: follow them by
   // re-reading the address instead of trying to push state again. Both selectors
@@ -1060,8 +1054,7 @@ export function Shell(): React.ReactNode {
           <button
             type="button"
             className={css.navRow}
-            onClick={() => setDark((v) => !v)}
-            aria-pressed={dark}
+            onClick={toggleDark}            aria-pressed={dark}
             aria-label={dark ? "浅色主题" : "深色主题"}
           >
             <span className={css.navIcon} aria-hidden="true">
@@ -1091,7 +1084,12 @@ export function Shell(): React.ReactNode {
         </div>
       </div>
       {settingsOpen ? (
-        <SettingsDialog open={settingsOpen} initialSection={settingsSection} onClose={() => setSettingsOpen(false)} />
+        <SettingsDialog
+          open={settingsOpen}
+          initialSection={settingsSection}
+          onClose={() => setSettingsOpen(false)}
+          onTaskCreated={() => taskState.reload()}
+        />
       ) : null}
     </aside>
   );
@@ -1181,6 +1179,7 @@ export function Shell(): React.ReactNode {
         task={activeTask ?? null}
         activities={activityState.activities}
         activityPhase={activityState.phase}
+        preview={activityState.preview}
         chatRunning={chatRun.running}
         headerSlotData={{
           runningTasks,
@@ -1242,6 +1241,7 @@ export function Shell(): React.ReactNode {
                   : { met: activeTask.goals_met ?? 0, total: activeTask.goals_total ?? 0 }
               }
               taskId={active}
+              task={activeTask ?? null}
               chatRun={chatRun}
               taskStatus={liveActiveTask?.status ?? null}
               taskPaused={liveActiveTask?.paused === true}

@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sseUrl } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import type { Activity } from "@/lib/types";
+import { applyDelta, type LivePreview, reconcilePreview } from "@/v2/data/live-preview";
 
 export type ActivityPhase = "idle" | "loading" | "ready" | "offline";
 
@@ -15,6 +16,7 @@ export interface ActivityState {
   error: string | null;
   /** True while the live tail (SSE) is attached to this task. */
   live: boolean;
+  preview: LivePreview | null;
   reload: () => void;
 }
 
@@ -60,6 +62,7 @@ export function useActivities(taskId: string | null): ActivityState {
   const [activities, setActivities] = useState<Activity[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState(false);
+  const [preview, setPreview] = useState<LivePreview | null>(null);
   const [tick, setTick] = useState(0);
   const renderedTask = useRef<string | null>(null);
 
@@ -69,6 +72,7 @@ export function useActivities(taskId: string | null): ActivityState {
       setPhase("idle");
       setActivities([]);
       setLive(false);
+      setPreview(null);
       return;
     }
     let alive = true;
@@ -81,6 +85,7 @@ export function useActivities(taskId: string | null): ActivityState {
       setPhase("loading");
     }
     setLive(false);
+    setPreview(null);
     loadTail(taskId)
       .then(({ rows, cursor }) => {
         if (!alive) return;
@@ -91,7 +96,7 @@ export function useActivities(taskId: string | null): ActivityState {
         // History holds seq <= cursor; the stream replays seq > cursor and then
         // pushes live rows, so the two halves meet without a gap.
         source = new EventSource(
-          sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${cursor}`),
+          sseUrl(`/api/exploration/activity/stream?task=${encodeURIComponent(taskId)}&since=${cursor}&delta=1`),
         );
         source.onopen = () => {
           if (alive) setLive(true);
@@ -101,6 +106,15 @@ export function useActivities(taskId: string | null): ActivityState {
         source.onerror = () => {
           if (alive) setLive(false);
         };
+        source.addEventListener("delta", (event) => {
+          if (!alive) return;
+          try {
+            const delta = JSON.parse((event as MessageEvent<string>).data) as { main_seg: number; kind: string; text: string };
+            setPreview((current) => applyDelta(current, delta));
+          } catch {
+            // A malformed transient preview must not affect the durable stream.
+          }
+        });
         source.onmessage = (event: MessageEvent<string>) => {
           if (!alive) return;
           let next: Activity | null = null;
@@ -111,6 +125,7 @@ export function useActivities(taskId: string | null): ActivityState {
           }
           if (next === null || typeof next.seq !== "number") return;
           const row = next;
+          setPreview((current) => reconcilePreview(current, row));
           setActivities((prev) => {
             if (prev.some((item) => item.seq === row.seq)) return prev;
             const merged = [...prev, row].sort((a, b) => a.seq - b.seq);
@@ -130,5 +145,5 @@ export function useActivities(taskId: string | null): ActivityState {
   }, [taskId, tick]);
 
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { phase, activities, error, live, reload };
+  return { phase, activities, error, live, preview, reload };
 }

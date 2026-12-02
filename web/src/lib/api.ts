@@ -290,6 +290,7 @@ export const api = {
     description: string;
     goal: string;
     llmProfileIds?: number[];
+    llmProfileId?: number;
     sourceTaskIds?: string[];
     companyIds?: number[];
     timeoutSeconds?: number;
@@ -306,6 +307,7 @@ export const api = {
       goal: input.goal,
       work_dir: input.workDir ?? "",
       llm_profile_ids: input.llmProfileIds ?? [],
+      llm_profile_id: input.llmProfileId ?? null,
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
       timeout_seconds: input.timeoutSeconds ?? 0,

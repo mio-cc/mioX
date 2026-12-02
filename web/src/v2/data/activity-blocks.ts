@@ -18,8 +18,8 @@ export interface MessageIdentity {
 export type Block =
   | { kind: "head"; seq: number; worker: string; at: string }
   | ({ kind: "user"; seq: number; text: string; source?: string; automationTitle?: string } & MessageIdentity)
-  | { kind: "thinking"; seq: number; text: string }
-  | ({ kind: "text"; seq: number; text: string } & MessageIdentity)
+  | ({ kind: "thinking"; seq: number; text: string; truncated?: boolean } & MessageIdentity)
+  | ({ kind: "text"; seq: number; text: string; truncated?: boolean; isError?: boolean } & MessageIdentity)
   | {
       kind: "terminal";
       seq: number;
@@ -28,6 +28,9 @@ export type Block =
       output: string;
       isError: boolean;
       resultSeq?: number;
+      worker: string;
+      mainSeg?: number;
+      intentId?: string;
     }
   | {
       kind: "diff";
@@ -486,6 +489,8 @@ export function toBlocks(activities: readonly Activity[]): Block[] {
   /** Index of the latest plan block still waiting for its review row. */
   let openPlan: number | null = null;
   let headWorker: string | null = null;
+  /** True after a main-agent failure card; reset by the next user row. */
+  let failureReported = false;
   /** Open planner 目标拆解 fold（DX-S3）；null = 普通规划段。 */
   let decompose: DecomposeBlock | null = null;
 
@@ -542,6 +547,8 @@ export function toBlocks(activities: readonly Activity[]): Block[] {
     }
 
     if (activity.kind === "user") {
+      // A new user turn re-arms the one-failure-card guard.
+      failureReported = false;
       const mark = automationMarkOf(activity);
       blocks.push({
         kind: "user",
@@ -554,18 +561,53 @@ export function toBlocks(activities: readonly Activity[]): Block[] {
       continue;
     }
     if (activity.kind === "thinking") {
-      blocks.push({ kind: "thinking", seq: activity.seq, text: activity.summary });
+      const body = activity.detail ?? activity.detail_head ?? activity.summary;
+      blocks.push({
+        kind: "thinking",
+        seq: activity.seq,
+        text: body,
+        truncated: activity.detail === undefined && activity.detail_head !== undefined && [...activity.detail_head].length >= 2000,
+        ...identityOf(activity),
+      });
       continue;
     }
     if (activity.kind === "text" || activity.kind === "result") {
+      const raw = activity.detail ?? activity.detail_head ?? activity.summary;
+      const failed = activity.is_error === true;
+      // A failed run emits a `result` plus a `text` echo carrying the same
+      // underlying error. Keep one compact failure block; the full diagnostic
+      // stays available in the trajectory view. Background roles (planner/worker)
+      // fold into the work group instead of claiming the main reply column.
+      if (failed) {
+        // One failure card per main-agent turn: the backend emits a `result`
+        // (engine terminal text) plus a `text` echo (raw provider error) with
+        // DIFFERENT bodies, so text equality cannot dedupe them. Track the last
+        // failure by turn; the next user row resets the guard. Background-role
+        // diagnostics stay in the trajectory view.
+        if (activity.worker === "mainagent") {
+          if (!failureReported) {
+            blocks.push({
+              kind: "text",
+              seq: activity.seq,
+              text: humanizeActivityText(raw),
+              isError: true,
+              ...identityOf(activity),
+            });
+            failureReported = true;
+          }
+        }
+        continue;
+      }
       // 正文行：detail_head 是后端 detail 的 UTF-8 安全前缀（多数=完整正文），
       // 但后端部分 detail 本身是机载荷 JSON——所以统一过 humanize：
       // 人写的正文原样直通，JSON 才转成可读形式/代码块。
-      const body = humanizeActivityText(activity.detail_head ?? activity.detail ?? activity.summary);
+      const body = activity.worker === "mainagent" ? raw : humanizeActivityText(raw);
       blocks.push({
         kind: "text",
         seq: activity.seq,
         text: body,
+        truncated: activity.detail === undefined && activity.detail_head !== undefined && [...activity.detail_head].length >= 2000,
+        isError: false,
         ...identityOf(activity),
       });
       continue;
@@ -628,6 +670,7 @@ export function toBlocks(activities: readonly Activity[]): Block[] {
           command: payload.command ?? activity.summary,
           output: "",
           isError: false,
+          ...identityOf(activity),
         });
       } else if (DIFF.has(effective)) {
         blocks.push({
@@ -719,9 +762,7 @@ export function toBlocks(activities: readonly Activity[]): Block[] {
       else if (target.kind === "read") target.result = body;
       else if (target.kind === "diff") target.body = body;
       else if (target.kind === "other" || target.kind === "text") target.text = body;
-      if (activity.is_error === true) {
-        if (target.kind === "terminal") target.isError = true;
-      }
+      if (activity.is_error === true && target.kind === "terminal") target.isError = true;
       continue;
     }
 

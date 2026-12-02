@@ -32,6 +32,7 @@ export function NativeDirPicker({ open, initial, onClose, onPick }: Props): Reac
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
+  const [nativeBusy, setNativeBusy] = React.useState(false);
   const request = React.useRef(0);
   const trail = React.useRef<string[]>([]);
 
@@ -63,19 +64,22 @@ export function NativeDirPicker({ open, initial, onClose, onPick }: Props): Reac
 
   const openNative = async (): Promise<void> => {
     const picker = (window as DirectoryPickerWindow).showDirectoryPicker;
-    if (picker === undefined) return;
+    if (picker === undefined || nativeBusy) return;
+    setNativeBusy(true);
     try {
       const handle = await picker();
       setPicked(handle.name);
     } catch (reason: unknown) {
       if (reason instanceof DOMException && reason.name === "AbortError") return;
       setError(reason instanceof Error ? `系统目录选择器未打开：${reason.message}` : "系统目录选择器未打开。");
+    } finally {
+      setNativeBusy(false);
     }
   };
 
   const confirm = (): void => {
-    const path = draft.trim();
-    if (path === "") return;
+    const path = listing.path.trim();
+    if (path === "" || loading || error !== null) return;
     onPick(path);
     onClose();
   };
@@ -96,7 +100,11 @@ export function NativeDirPicker({ open, initial, onClose, onPick }: Props): Reac
           <Button variant="outline" onClick={onClose}>
             取消
           </Button>
-          <Button variant="primary" disabled={draft.trim() === ""} onClick={confirm}>
+          <Button
+            variant="primary"
+            disabled={listing.path.trim() === "" || loading || error !== null}
+            onClick={confirm}
+          >
             使用此目录
           </Button>
         </>
@@ -130,17 +138,19 @@ export function NativeDirPicker({ open, initial, onClose, onPick }: Props): Reac
               size="sm"
               className={css.nativeButton}
               icon={<IconFolderOpenOutlineRegular size={14} />}
+              title="浏览器不会提供绝对路径；仍需在服务端目录列表中确认"
+              disabled={nativeBusy}
               onClick={() => void openNative()}
             >
-              这台电脑
+              {nativeBusy ? "打开中…" : "系统选择器"}
             </Button>
           ) : null}
         </div>
 
         {picked !== null ? (
           <p className={css.help}>
-            已在系统选择器打开「{picked}」。浏览器不提供该文件夹的完整路径；要作为 Agent
-            工作目录，请在下方找到同一目录并确认。
+            已在系统选择器打开「{picked}
+            」。浏览器不提供绝对路径，尚未修改工作目录；请在下方服务端目录列表中找到同一目录并确认。
           </p>
         ) : null}
 

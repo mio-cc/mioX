@@ -36,7 +36,7 @@ import { SelectMenu } from "@/components/v2/settings/SelectMenu";
 import { ScrollFollow, scrollMetrics } from "@/lib/scroll-follow";
 import type { TurnChangedFile } from "@/lib/types";
 import type { Block } from "@/v2/data/activity-blocks";
-import { buildHunk, parseReadLines, parseSearchGroups } from "@/v2/data/block-cards";
+import { buildHunk } from "@/v2/data/block-cards";
 import { fetchActivityDetail } from "@/v2/data/message-detail";
 import {
   deleteFeedback,
@@ -48,7 +48,7 @@ import {
 } from "@/v2/data/message-feedback";
 import { mainSegOf } from "@/v2/data/sessions";
 import { useTurnFiles } from "@/v2/data/turn-files";
-import { DiffBlock } from "@/vendor/dsh/primitives/DiffBlock";
+import { groupWork, thinkingPreview } from "@/v2/data/work-groups";
 import { DisclosureRow } from "@/vendor/dsh/primitives/DisclosureRow";
 import {
   IconCheckOutlineRegular,
@@ -64,19 +64,20 @@ import {
 } from "@/vendor/dsh/primitives/icons/index";
 import { Modal } from "@/vendor/dsh/primitives/Modal";
 import { MarkdownText } from "@/vendor/dsh/primitives/markdown/MarkdownText";
-import { ReadBlock } from "@/vendor/dsh/primitives/ReadBlock";
-import type { SearchFileGroup } from "@/vendor/dsh/primitives/SearchBlock";
-import { SearchBlock } from "@/vendor/dsh/primitives/SearchBlock";
-import { TerminalBlock } from "@/vendor/dsh/primitives/TerminalBlock";
 import { Tooltip } from "@/vendor/dsh/primitives/Tooltip";
 import { UserMessageBubble } from "@/vendor/dsh/primitives/UserMessageBubble";
 import { useClipboardCopy } from "@/vendor/dsh/primitives/use-clipboard-copy";
 
 import { PlanCard } from "./PlanCard";
 import { RunningStatus } from "./RunningStatus";
+import type { RunProgress } from "@/v2/data/run-progress";
+import type { LivePreview } from "@/v2/data/live-preview";
+import { workerLabel } from "@/v2/data/run-progress";
 import css from "./ThreadView.module.css";
 import { TurnFilesSlot } from "./TurnFiles";
-import { DIFF_LABELS, MARKDOWN_LABELS, READ_LABELS, SEARCH_LABELS, TERMINAL_LABELS } from "./thread-labels";
+import { ToolStep } from "./ToolStep";
+import { WorkGroupView } from "./WorkGroupView";
+import { MARKDOWN_LABELS } from "./thread-labels";
 
 /** Paging state of the older-history pages above the live window. */
 export interface ThreadHistoryState {
@@ -104,6 +105,8 @@ export interface ThreadViewProps {
    * exactly like DSH's `RunningStatus` tail slot; false renders zero footprint.
    */
   readonly running?: boolean;
+  readonly progress?: RunProgress;
+  readonly preview?: LivePreview | null;
   /** Task id behind the conversation; enables feedback, detail and edit actions. */
   readonly taskId?: string | null;
   /** Older-history paging; omitted keeps the stream read-only at its window. */
@@ -209,12 +212,26 @@ export function ThreadView({
   stats,
   conversationId,
   running = false,
+  progress = { label: "等待模型响应", detail: "请求已接受", error: false },
+  preview = null,
   taskId = null,
   history,
   onEditResend,
   lane = null,
 }: ThreadViewProps): React.ReactNode {
-  const [thinking, setThinking] = useState<number | null>(null);
+  const [openTools, setOpenTools] = useState<ReadonlySet<number>>(() => new Set());
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<number>>(() => new Set());
+  const [fullText, setFullText] = useState<Readonly<Record<number, string>>>({});
+  const entries = useMemo(() => {
+    const visible = preview === null ? blocks : [...blocks, {
+      kind: preview.kind,
+      seq: Number.MAX_SAFE_INTEGER,
+      text: preview.text,
+      worker: "mainagent",
+      mainSeg: preview.mainSeg,
+    } satisfies Block];
+    return groupWork(visible);
+  }, [blocks, preview]);
   const [decomposeOpen, setDecomposeOpen] = useState<number | null>(null);
   const [away, setAway] = useState(false);
   const [activeTurn, setActiveTurn] = useState(0);
@@ -479,32 +496,42 @@ export function ThreadView({
       .finally(() => setFeedbackBusy(false));
   };
 
-  /** Detail disclosure — DSH `DisclosureRow` 原型（同"思考"行）：左图标+标题行，
-   * 内容展开在下方；不再自造按钮/文案。 */
-  const detailRow = (block: Block): React.ReactNode => {
-    const open = detailSeq === block.seq;
+  const latestUserIndex = blocks.reduce((index, block, current) => block.kind === "user" ? current : index, -1);
+  let activeToolSeq: number | null = null;
+  for (let index = blocks.length - 1; index > latestUserIndex; index -= 1) {
+    const block = blocks[index];
+    if (block.kind === "terminal" || block.kind === "diff" || block.kind === "search" || block.kind === "read" || block.kind === "other") {
+      if (block.resultSeq === undefined) activeToolSeq = block.seq;
+      break;
+    }
+  }
+
+  /** Fetch full call/result payloads only when a collapsed tool step is opened. */
+  const toolStep = (block: Extract<Block, { kind: "terminal" | "diff" | "search" | "read" | "other" }>): React.ReactNode => {
     const text = details[block.seq];
-    const toolName = "tool" in block && typeof block.tool === "string" && block.tool !== "" ? block.tool : "调用与输出";
+    const detail = detailLoading === block.seq ? (
+      <p className={css.detailPlaceholder}>读取完整记录…</p>
+    ) : text === undefined || text === "" ? undefined : (
+      <MarkdownText text={text} labels={MARKDOWN_LABELS} variant="compact" />
+    );
     return (
-      <DisclosureRow
-        icon={<IconWrapLinesOutlineRegular size={13} />}
-        title={toolName}
-        open={open}
-        expandable
-        expandOnRowClick
-        onToggle={() => openDetail(block)}
-      >
-        <div className={css.detailBody} data-p1-b6-detail-body={block.seq}>
-          {detailLoading === block.seq ? (
-            <p className={css.detailPlaceholder}>读取中…</p>
-          ) : text === undefined || text === "" ? (
-            <p className={css.detailPlaceholder}>该步骤没有记录详情</p>
-          ) : (
-            // P1:E1：详情是模型/工具写出的正文（含旧页 `【调用】/【结果】` 两个小节），按 Markdown 渲染。
-            <MarkdownText text={text} labels={MARKDOWN_LABELS} variant="compact" />
-          )}
-        </div>
-      </DisclosureRow>
+      <ToolStep
+        key={block.seq}
+        block={block}
+        running={running && activeToolSeq === block.seq}
+        open={openTools.has(block.seq)}
+        detail={detail}
+        onToggle={() => {
+          const next = !openTools.has(block.seq);
+          setOpenTools((current) => {
+            const updated = new Set(current);
+            if (next) updated.add(block.seq);
+            else updated.delete(block.seq);
+            return updated;
+          });
+          if (next && detailSeq !== block.seq) openDetail(block);
+        }}
+      />
     );
   };
 
@@ -535,14 +562,48 @@ export function ThreadView({
             </button>
           </div>
         )}
-        {blocks.map((block) => {
+        {entries.map((entry) => {
+          if (entry.kind === "work") {
+            return (
+              <WorkGroupView
+                key={`work-${entry.seq}`}
+                group={entry}
+                expanded={openGroups.has(entry.seq)}
+                runningSeq={running ? activeToolSeq : null}
+                openSteps={openTools}
+                onToggle={() => setOpenGroups((current) => {
+                  const next = new Set(current);
+                  if (next.has(entry.seq)) next.delete(entry.seq);
+                  else next.add(entry.seq);
+                  return next;
+                })}
+                onToggleStep={(seq) => {
+                  const block = blocks.find((candidate) => candidate.seq === seq);
+                  if (block === undefined) return;
+                  setOpenTools((current) => {
+                    const next = new Set(current);
+                    if (next.has(seq)) next.delete(seq);
+                    else next.add(seq);
+                    return next;
+                  });
+                  if (!openTools.has(seq) && detailSeq !== seq) openDetail(block);
+                }}
+                detail={(seq) => {
+                  if (detailLoading === seq) return <p className={css.detailPlaceholder}>读取完整记录…</p>;
+                  const value = details[seq];
+                  return value === undefined || value === "" ? undefined : <MarkdownText text={value} labels={MARKDOWN_LABELS} variant="compact" />;
+                }}
+              />
+            );
+          }
+          const block = entry.block;
           switch (block.kind) {
             case "head": {
               const time = block.at.slice(11, 16);
               return (
                 <div key={`h${block.seq}`} className={css.assistantHead}>
                   <IconWrapLinesOutlineRegular size={13} />
-                  <span>已完成分析</span>
+                  <span>{workerLabel(block.worker)}</span>
                   {time === "" ? null : <span className={css.meta}>{time}</span>}
                 </div>
               );
@@ -638,7 +699,7 @@ export function ThreadView({
               // DSH ReasoningRow：标题固定“思考”，动态摘录走 collapsedContent
               // （12/20 secondary 的 ellipsis 行），点整行可展开；展开正文在
               // 标题起点的缩进下（leading 16 + gap 6 = 22px，`thinkBody`）。
-              const thinkingOpen = thinking === block.seq;
+              const thinkingOpen = openTools.has(block.seq);
               return (
                 <DisclosureRow
                   key={block.seq}
@@ -647,12 +708,20 @@ export function ThreadView({
                   open={thinkingOpen}
                   expandable
                   expandOnRowClick
-                  onToggle={() => setThinking(thinkingOpen ? null : block.seq)}
+                  onToggle={() => {
+                    setOpenTools((current) => {
+                      const next = new Set(current);
+                      if (thinkingOpen) next.delete(block.seq);
+                      else next.add(block.seq);
+                      return next;
+                    });
+                    if (!thinkingOpen && detailSeq !== block.seq) openDetail(block);
+                  }}
                   collapsedContent={
                     <>
                       <span className={css.flowSeparator} aria-hidden="true" />
                       <span className={css.flowSummary}>
-                        <span className={css.flowSummaryText}>{block.text}</span>
+                        <span className={css.flowSummaryText}>{thinkingPreview(block.text)}</span>
                       </span>
                     </>
                   }
@@ -684,9 +753,57 @@ export function ThreadView({
               const changed: readonly TurnChangedFile[] =
                 mainSeg === null || turnFiles.phase !== "ready" ? [] : (turnFiles.byEnd[block.seq] ?? []);
               return (
-                <div key={block.seq} className={css.answerRow} data-seq={block.seq}>
-                  <MessageBody text={block.text} blockSeq={block.seq} />
-                  {taskId === null ? null : (
+                <div key={block.seq} className={css.answerRow} data-seq={block.seq} data-message-error={block.isError || undefined}>
+                  {block.isError === true ? (
+                    // Failure card: one summary line by default; the full engine
+                    // diagnostic unfolds below (fetched once on first expand).
+                    <DisclosureRow
+                      icon={<IconWrapLinesOutlineRegular size={13} />}
+                      title={`执行失败 · ${thinkingPreview(block.text).slice(0, 60) || "模型调用未成功"}`}
+                      open={openTools.has(block.seq)}
+                      expandable
+                      expandOnRowClick
+                      onToggle={() => {
+                        const next = !openTools.has(block.seq);
+                        setOpenTools((current) => {
+                          const updated = new Set(current);
+                          if (next) updated.add(block.seq);
+                          else updated.delete(block.seq);
+                          return updated;
+                        });
+                        if (next && detailSeq !== block.seq) openDetail(block);
+                      }}
+                    >
+                      <div className={css.detailBody} data-p1-b6-detail-body={block.seq}>
+                        {detailLoading === block.seq ? (
+                          <p className={css.detailPlaceholder}>读取完整诊断…</p>
+                        ) : details[block.seq] === undefined || details[block.seq] === "" ? (
+                          <p className={css.detailPlaceholder}>该步骤没有记录详情</p>
+                        ) : (
+                          <MarkdownText text={details[block.seq]} labels={MARKDOWN_LABELS} variant="compact" />
+                        )}
+                      </div>
+                    </DisclosureRow>
+                  ) : (
+                    <MessageBody text={fullText[block.seq] ?? block.text} blockSeq={block.seq} />
+                  )}
+                  {block.isError !== true && taskId !== null && block.truncated === true ? (
+                    <button
+                      type="button"
+                      className={css.fullTextButton}
+                      disabled={detailLoading === block.seq}
+                      onClick={() => {
+                        setDetailLoading(block.seq);
+                        void fetchActivityDetail(taskId, block.seq)
+                          .then((text) => {
+                            if (text !== "") setFullText((current) => ({ ...current, [block.seq]: text }));
+                          })
+                          .finally(() => setDetailLoading((current) => current === block.seq ? null : current));
+                      }}
+                    >
+                      {detailLoading === block.seq ? "读取完整回复…" : fullText[block.seq] === undefined ? "读取完整回复" : "已加载完整回复"}
+                    </button>
+                  ) : null}                  {taskId === null ? null : (
                     <div className={css.assistantActions}>
                       <Tooltip label={recorded === "up" ? "取消标记" : "好的回答"} side="bottom">
                         <button
@@ -728,88 +845,13 @@ export function ThreadView({
               );
             }
             case "terminal":
-              return (
-                <div key={block.seq}>
-                  <div className={css.cardSlot}>
-                    <TerminalBlock
-                      command={block.command}
-                      output={block.output}
-                      cwd="~/tasks/1107"
-                      exitCode={block.isError ? 1 : 0}
-                      labels={TERMINAL_LABELS}
-                    />
-                  </div>
-                  {detailRow(block)}
-                </div>
-              );
+              return toolStep(block);
             case "diff":
-              return (
-                <div key={block.seq}>
-                  <div className={css.actionLine}>
-                    <IconWrapLinesOutlineRegular size={13} /> 执行了命令
-                  </div>
-                  <div className={css.cardSlot}>
-                    <DiffBlock diffs={buildHunk(block.path, block.before, block.after)} labels={DIFF_LABELS} />
-                  </div>
-                  {detailRow(block)}
-                </div>
-              );
-            case "search": {
-              const groups = parseSearchGroups(block.result);
-              // Grep returns `path:line` matches; Glob returns a bare path list.
-              const paths =
-                groups.length === 0
-                  ? block.result
-                      .split("\n")
-                      .map((row) => row.trim())
-                      .filter((row) => row !== "")
-                  : [];
-              const count = groups.length > 0 ? groups.length : paths.length;
-              return (
-                <div key={block.seq}>
-                  <div className={css.actionLine}>
-                    <IconWrapLinesOutlineRegular size={13} /> {count > 0 ? `搜索到 ${count} 个文件` : "已搜索"}
-                  </div>
-                  <div className={css.cardSlot}>
-                    {groups.length > 0 ? (
-                      <SearchBlock
-                        kind="matches"
-                        files={groups}
-                        labels={SEARCH_LABELS}
-                        truncated={false}
-                        total={groups.reduce((n, group) => n + group.matches.length, 0)}
-                      />
-                    ) : (
-                      <SearchBlock
-                        kind="paths"
-                        paths={paths}
-                        labels={SEARCH_LABELS}
-                        truncated={false}
-                        total={paths.length}
-                      />
-                    )}
-                  </div>
-                  {detailRow(block)}
-                </div>
-              );
-            }
+              return toolStep(block);
+            case "search":
+              return toolStep(block);
             case "read":
-              return (
-                <div key={block.seq}>
-                  <div className={css.actionLine}>
-                    <IconWrapLinesOutlineRegular size={13} /> 读取了 {block.label}
-                  </div>
-                  <div className={css.cardSlot}>
-                    <ReadBlock
-                      label={block.label}
-                      lines={parseReadLines(block.result)}
-                      totalLines={parseReadLines(block.result).length}
-                      labels={READ_LABELS}
-                    />
-                  </div>
-                  {detailRow(block)}
-                </div>
-              );
+              return toolStep(block);
             case "plan":
               return (
                 <PlanCard
@@ -901,32 +943,15 @@ export function ThreadView({
                 </section>
               );
             }
-            default: {
-              // 机载荷（后端事件 JSON / 工具原始输出）不常驻正文：只留一行动作，
-              // 内容收进 DSH DisclosureRow 折叠（fetch 完整 detail 后由 Markdown 渲染）。
-              const machine =
-                block.text.startsWith("```json") ||
-                (block.text.startsWith("{") && block.text.length > 200) ||
-                block.text.startsWith('{"intent_id') ||
-                block.text.startsWith('{"final_text');
-              return (
-                <div key={block.seq}>
-                  <div className={css.actionLine}>
-                    <IconWrapLinesOutlineRegular size={13} />
-                    {machine ? `执行了 ${block.tool === "" ? "工具调用" : block.tool}` : null}
-                    {!machine ? <MessageBody text={block.text} blockSeq={block.seq} /> : null}
-                  </div>
-                  {machine ? detailRow(block) : null}
-                </div>
-              );
-            }
+            default:
+              return toolStep(block);
           }
         })}
 
         {/* DSH's tail slot after the Turn's content (`ChatView.module.css:146-155`):
             the running row is the scroller's last child, so it follows the stream's
             scroll/follow policy, and it unmounts to nothing when the turn settles. */}
-        <RunningStatus running={running} divider={divider} />
+        <RunningStatus running={running} divider={divider} progress={progress} />
       </div>
 
       {turns.length > 1 ? (

@@ -52,7 +52,18 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 
 	var tbuf strings.Builder
 	var tkind string
+	var preview captureDeltaBuffer
+	clearPreview := func() {
+		publish, _ := ctx.Value(captureDeltaKey{}).(captureDeltaFunc)
+		if publish == nil || preview.kind == "" {
+			return
+		}
+		publish(CaptureDelta{Kind: preview.kind, Text: "", Attempt: preview.attempt})
+		preview.kind = ""
+		preview.text = ""
+	}
 	flush := func() {
+		clearPreview()
 		if tbuf.Len() == 0 {
 			return
 		}
@@ -73,6 +84,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 		}
 		tkind = kind
 		tbuf.WriteString(text)
+		emitCaptureDelta(ctx, &preview, kind, text)
 	}
 	lastTool := &runTrace{startedAt: time.Now()}
 	var lastUsage *llm.Usage

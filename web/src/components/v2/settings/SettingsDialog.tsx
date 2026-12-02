@@ -7,8 +7,37 @@
  */
 import * as React from "react";
 
+import {
+  AddSlot,
+  AddSlots,
+  Badge,
+  Card,
+  Chain,
+  ChainAdd,
+  ChainArrow,
+  ChainStep,
+  Disclosure,
+  Dot,
+  Editor,
+  EditorActions,
+  EditorGroup,
+  Empty,
+  Field,
+  FieldGrid,
+  FilterBar,
+  Row as KitRow,
+  SettingsPage as KitSettingsPage,
+  kit,
+  Meta,
+  Notice,
+  PageHead,
+  Section,
+  Skeleton,
+  TextInput,
+} from "@/components/v2/design/Kit";
 import { isAuthDisabled } from "@/lib/auth";
 import type { LLMProfile } from "@/lib/types";
+import { useAppearance } from "@/v2/data/appearance";
 import { probeAuthMode } from "@/v2/data/auth";
 import { resetLlmPoolMember, useLlmPool } from "@/v2/data/llm-pool";
 import {
@@ -40,34 +69,6 @@ import {
   IconSlidersTwoOutlineRegular,
 } from "@/vendor/dsh/primitives/icons/index";
 import { Modal } from "@/vendor/dsh/primitives/Modal";
-import {
-  AddSlot,
-  AddSlots,
-  Badge,
-  Card,
-  Chain,
-  ChainAdd,
-  ChainArrow,
-  ChainStep,
-  Disclosure,
-  Dot,
-  Editor,
-  EditorActions,
-  EditorGroup,
-  Empty,
-  Field,
-  FieldGrid,
-  FilterBar,
-  kit,
-  Meta,
-  Notice,
-  PageHead,
-  Row as KitRow,
-  Section,
-  SettingsPage as KitSettingsPage,
-  Skeleton,
-  TextInput,
-} from "@/components/v2/design/Kit";
 import { Switch } from "@/vendor/dsh/primitives/Switch";
 import { Tag } from "@/vendor/dsh/primitives/Tag";
 
@@ -79,6 +80,7 @@ import { AgentPresetsPage } from "./AgentPresetsPage";
 import { InterceptPage } from "./InterceptRulesPage";
 import { LlmRetrySection } from "./LlmRetrySection";
 import { McpPage } from "./McpPage";
+import { ModelIdField } from "./ModelIdField";
 import {
   extraDraftFromProfile,
   ModelProfileExtraFields,
@@ -86,7 +88,6 @@ import {
   type ProfileExtraDraft,
   thinkingToStore,
 } from "./ModelProfileFields";
-import { ModelIdField } from "./ModelIdField";
 import { ModelsAddProvider } from "./ModelsAddProvider";
 import { NotifyPage } from "./NotifyPage";
 import { RuntimeSection } from "./RuntimeSection";
@@ -112,7 +113,6 @@ const PAGES = [
   { id: "runtime", label: "运行时", Icon: IconGaugeOutlineRegular },
   { id: "intercept", label: "拦截规则", Icon: IconShieldOutlineRegular },
   { id: "notify", label: "通知推送", Icon: IconMailUnreadOutlineRegular },
-  { id: "plugins", label: "内置插件", Icon: IconCordisPluginOutlineRegular },
   { id: "presets", label: "Agent 预设", Icon: IconAgentPresetOutlineRegular },
   { id: "tools", label: "工具", Icon: IconSlidersTwoOutlineRegular },
   { id: "mcp", label: "MCP", Icon: IconCordisPluginOutlineRegular },
@@ -127,12 +127,18 @@ export type SettingsSectionId = PageId;
 /** 行容器（C22 起抽到 SettingsRow.tsx，通用页与本单元新增分区共用同一份）。 */
 const Row = SettingsRow;
 
-function SettingsPage(): React.ReactNode {
+function SettingsPage({
+  onCreated,
+  createdTaskId,
+}: {
+  onCreated: (id: string) => void;
+  createdTaskId: string | null;
+}): React.ReactNode {
   // 一个页面只开一次 GET /settings：通用页原有分区与 C11 的「任务并发」分区共用这份状态。
   const server = useSettings();
   return (
     <KitSettingsPage data={{ "data-settings-general": "" }}>
-      <GeneralContent server={server} />
+      <GeneralContent server={server} onCreated={onCreated} createdTaskId={createdTaskId} />
       <OtherSettingsPage server={server} />
     </KitSettingsPage>
   );
@@ -143,12 +149,17 @@ function SettingsPage(): React.ReactNode {
  * 因为 C22 要在同一页末尾追加「模型」与「关于」两组零散项）。
  * C11 起 `server` 由 SettingsPage 持有并传下来，本节不再自己开一次 GET /settings。
  */
-function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }): React.ReactNode {
-  const [appearance, setAppearance] = React.useState("system");
-  const [codeView, setCodeView] = React.useState(true);
-  const [stepDetail, setStepDetail] = React.useState("detailed");
-  const [collapseTiming, setCollapseTiming] = React.useState("after-answer");
-  const [keptReplies, setKeptReplies] = React.useState("all");
+function GeneralContent({
+  server,
+  onCreated,
+  createdTaskId,
+}: {
+  server: ReturnType<typeof useSettings>;
+  onCreated: (id: string) => void;
+  createdTaskId: string | null;
+}): React.ReactNode {
+  const [created, setCreated] = React.useState<string | null>(null);
+  const appearance = useAppearance();
 
   return (
     <>
@@ -170,7 +181,14 @@ function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }):
       <Section title="账户与任务">
         <Card>
           <ChangePasswordRow />
-          <NewTaskRow />
+          <NewTaskRow
+            onCreated={(id) => {
+              setCreated(id);
+              onCreated(id);
+            }}
+          />
+          {created === null ? null : <CreatedTaskNotice id={created} />}
+          {createdTaskId !== null && createdTaskId !== created ? <CreatedTaskNotice id={createdTaskId} /> : null}
         </Card>
       </Section>
 
@@ -178,12 +196,15 @@ function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }):
 
       <Section title="界面">
         <Card>
-          <KitRow label="外观" description="浅色、深色，或跟随系统设置。">
+          <KitRow
+            label="外观"
+            description={`浅色、深色，或跟随系统设置。当前${appearance.dark ? "深色" : "浅色"}，刷新后保持选择。`}
+          >
             <FilterBar
               id="appearance"
               label="外观"
-              value={appearance}
-              onChange={setAppearance}
+              value={appearance.mode}
+              onChange={appearance.setMode}
               options={[
                 { value: "light", label: "浅色" },
                 { value: "dark", label: "深色" },
@@ -196,46 +217,12 @@ function GeneralContent({ server }: { server: ReturnType<typeof useSettings> }):
 
       <Section title="会话">
         <Card>
-          <KitRow label="工作步骤展示" description="希望看到多少工具调用细节。">
-            <SelectMenu
-              value={stepDetail}
-              onChange={setStepDetail}
-              ariaLabel="工作步骤展示"
-              options={[
-                { value: "detailed", label: "详细" },
-                { value: "compact", label: "精简" },
-                { value: "hidden", label: "隐藏" },
-              ]}
-            />
-          </KitRow>
-          <KitRow label="工作步骤收起时机" description="何时自动收起工作步骤。">
-            <SelectMenu
-              value={collapseTiming}
-              onChange={setCollapseTiming}
-              ariaLabel="工作步骤收起时机"
-              options={[
-                { value: "after-answer", label: "回答结束后" },
-                { value: "turn-end", label: "每轮结束" },
-                { value: "never", label: "从不" },
-              ]}
-            />
-          </KitRow>
-          <KitRow label="收起后显示的回复" description="工作步骤收起后保留哪些助手回复。">
-            <SelectMenu
-              value={keptReplies}
-              onChange={setKeptReplies}
-              ariaLabel="收起后显示的回复"
-              options={[
-                { value: "all", label: "全部回复" },
-                { value: "final", label: "仅最终回复" },
-              ]}
-            />
-          </KitRow>
-          <KitRow label="显示代码工作视图" description="显示轨迹、本轮代码差异，可选择完整的 Agent 预设切换。">
-            <Switch checked={codeView} onChange={setCodeView} label="显示代码工作视图" />
-          </KitRow>
           <KitRow label="快捷键" description="当前可用的输入与导航快捷键。">
-            <Button variant="outline" size="sm" onClick={() => toast("Enter 发送 · Shift+Enter 换行 · Shift+Tab 计划模式 · Ctrl+, 设置")}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => toast("Enter 发送 · Shift+Enter 换行 · Shift+Tab 计划模式 · Ctrl+, 设置")}
+            >
               查看快捷键
             </Button>
           </KitRow>
@@ -287,12 +274,13 @@ const PERMISSION_LEVELS = [
 ] as const;
 
 /** Tone per permission level: the dot reads as how much the level lets through. */
-const PERMISSION_TONE: Record<(typeof PERMISSION_LEVELS)[number]["value"], "info" | "success" | "warning" | "danger"> = {
-  auto: "info",
-  "read-only": "success",
-  "workspace-write": "warning",
-  "danger-full": "danger",
-};
+const PERMISSION_TONE: Record<(typeof PERMISSION_LEVELS)[number]["value"], "info" | "success" | "warning" | "danger"> =
+  {
+    auto: "info",
+    "read-only": "success",
+    "workspace-write": "warning",
+    "danger-full": "danger",
+  };
 
 function PermissionLevelsNote(): React.ReactNode {
   return (
@@ -364,30 +352,25 @@ function ChangePasswordRow(): React.ReactNode {
   );
 }
 
-function PlaceholderPage({ title }: { title: string }): React.ReactNode {
-  return (
-    <>
-      <h2 className={css.pageTitle}>{title}</h2>
-      <p className={css.pageLead}>此页在 lab 中尚未实现。</p>
-    </>
-  );
-}
-
 export function SettingsDialog({
   open,
   onClose,
   initialSection,
+  onTaskCreated,
 }: {
   open: boolean;
   onClose: () => void;
-  /** 首次渲染/重新打开时分节；外壳的「插件」行用它直接进 MCP。 */
+  onTaskCreated?: (id: string) => void;
+  /** 首次渲染/重新打开时分节；外壳用它直接进指定设置分区。 */
   initialSection?: SettingsSectionId;
 }): React.ReactNode {
   const [page, setPage] = React.useState<PageId>(initialSection ?? "models");
+  const [createdTaskId, setCreatedTaskId] = React.useState<string | null>(null);
   // 每次重新打开都回到调用方指定的分节（同一个弹窗实例会被侧栏反复打开）。
   React.useEffect(() => {
     if (!open) return;
     setPage(initialSection ?? "models");
+    setCreatedTaskId(null);
   }, [open, initialSection]);
 
   return (
@@ -416,15 +399,20 @@ export function SettingsDialog({
             ))}
           </nav>
           <div className={css.panel}>
-            {page === "general" ? <SettingsPage /> : null}
+            {page === "general" ? (
+              <SettingsPage
+                onCreated={(id) => {
+                  setCreatedTaskId(id);
+                  onTaskCreated?.(id);
+                }}
+                createdTaskId={createdTaskId}
+              />
+            ) : null}
             {page === "models" ? <ModelsPage /> : null}
             {page === "llm" ? <LlmPoolPage /> : null}
             {page === "runtime" ? <RuntimePage /> : null}
             {page === "intercept" ? <InterceptPage /> : null}
             {page === "notify" ? <NotifyPage /> : null}
-            {page === "plugins" ? (
-              <NotWiredPage title="内置插件" reason="后端暂未提供插件清单接口（/api/plugin* 路由不存在，已全量核查）" />
-            ) : null}
             {page === "presets" ? <AgentPresetsPage /> : null}
             {page === "tools" ? <ToolsPage /> : null}
             {page === "mcp" ? <McpPage /> : null}
@@ -434,6 +422,10 @@ export function SettingsDialog({
       </div>
     </Modal>
   );
+}
+
+function CreatedTaskNotice({ id }: { id: string }): React.ReactNode {
+  return <Notice tone="success">任务 #{id} 已创建，可在侧栏会话列表中打开。</Notice>;
 }
 
 /** Proof of the data path: reads the real settings endpoint and reports the phase. */
@@ -504,23 +496,6 @@ function ServerSwitches({ server }: { server: ReturnType<typeof useSettings> }):
   );
 }
 
-/** Shown instead of controls whose backend does not exist yet. */
-function NotWiredPage({ title, reason }: { title: string; reason: string }): React.ReactNode {
-  return (
-    <KitSettingsPage data={{ "data-settings-not-wired": "" }}>
-      <PageHead title={title} />
-      <Card>
-        <Empty
-          inCard
-          icon={<IconCordisPluginOutlineRegular size={18} />}
-          title="尚未接入后端"
-          text={`此页暂不渲染任何控件，避免出现无效开关。${reason}。`}
-        />
-      </Card>
-    </KitSettingsPage>
-  );
-}
-
 /** 模型：真实 LLM profile 列表；每条可展开为编辑器，写入只在显式点击时发生。 */
 function ModelsPage(): React.ReactNode {
   const profiles = useLlmProfiles();
@@ -559,7 +534,14 @@ function ModelsPage(): React.ReactNode {
         </Card>
       ) : null}
       {profiles.phase === "offline" ? (
-        <Notice tone="danger" action={<Button variant="ghost" size="sm" onClick={profiles.reload}>重试</Button>}>
+        <Notice
+          tone="danger"
+          action={
+            <Button variant="ghost" size="sm" onClick={profiles.reload}>
+              重试
+            </Button>
+          }
+        >
           未连接后端（读不到模型配置）
         </Notice>
       ) : null}
@@ -620,6 +602,7 @@ const REASONING_LEVEL_LABEL: Record<(typeof REASONING_LEVELS)[number], string> =
 function ProfileCard({ profile, onSaved }: { profile: LLMProfile; onSaved: () => void }): React.ReactNode {
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
 
   const activate = (): void => {
@@ -684,7 +667,46 @@ function ProfileCard({ profile, onSaved }: { profile: LLMProfile; onSaved: () =>
           <Notice tone="danger">切换失败：{failure}</Notice>
         </div>
       )}
-      {open ? <ProfileEditor profile={profile} onSaved={onSaved} /> : null}
+      {open ? <ProfileEditor profile={profile} onSaved={onSaved} onRequestDelete={() => setDeleting(true)} /> : null}
+      <Modal
+        open={deleting}
+        onClose={() => {
+          if (!busy) setDeleting(false);
+        }}
+        title="删除模型配置？"
+        closeLabel="关闭"
+        description={`将删除「${profile.name}」。此操作不会删除服务端已保存的任务记录。`}
+        footer={
+          <>
+            <Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>
+              取消
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                setBusy(true);
+                setFailure(null);
+                void deleteLlmProfile(profile.id)
+                  .then(() => {
+                    setDeleting(false);
+                    toast("已删除模型");
+                    onSaved();
+                  })
+                  .catch((reason: unknown) => {
+                    setDeleting(false);
+                    setFailure(reason instanceof Error ? reason.message : String(reason));
+                  })
+                  .finally(() => setBusy(false));
+              }}
+            >
+              {busy ? "删除中…" : "删除配置"}
+            </Button>
+          </>
+        }
+      >
+        <span />
+      </Modal>
     </Card>
   );
 }
@@ -737,7 +759,15 @@ function editorBaseline(profile: LLMProfile): {
  * 测试连接 probe. Draft state stays local; 保存 stays disabled while the draft
  * equals the stored profile, so an untouched editor cannot write.
  */
-function ProfileEditor({ profile, onSaved }: { profile: LLMProfile; onSaved: () => void }): React.ReactNode {
+function ProfileEditor({
+  profile,
+  onSaved,
+  onRequestDelete,
+}: {
+  profile: LLMProfile;
+  onSaved: () => void;
+  onRequestDelete: () => void;
+}): React.ReactNode {
   const uid = React.useId();
   const baseline = React.useMemo(() => editorBaseline(profile), [profile]);
   const [name, setName] = React.useState(baseline.name);
@@ -874,29 +904,13 @@ function ProfileEditor({ profile, onSaved }: { profile: LLMProfile; onSaved: () 
       .finally(() => setSaving(false));
   };
 
-  const remove = (): void => {
-    setSaving(true);
-    setFailure(null);
-    void deleteLlmProfile(profile.id)
-      .then(() => {
-        toast("已删除模型");
-        onSaved();
-      })
-      .catch(fail)
-      .finally(() => setSaving(false));
-  };
-
   const levelOptions = REASONING_LEVELS.map((level) => ({ value: level, label: REASONING_LEVEL_LABEL[level] }));
 
   return (
     <Editor inCard data={{ "data-model-editor": String(profile.id) }}>
       <EditorGroup title="连接">
         <FieldGrid>
-          <Field
-            label="Provider ID"
-            htmlFor={`${uid}-provider`}
-            hint="唯一标识，只用于区分配置，不写入模型请求。"
-          >
+          <Field label="Provider ID" htmlFor={`${uid}-provider`} hint="唯一标识，只用于区分配置，不写入模型请求。">
             <TextInput
               id={`${uid}-provider`}
               value={name}
@@ -930,7 +944,11 @@ function ProfileEditor({ profile, onSaved }: { profile: LLMProfile; onSaved: () 
             label="API 密钥"
             htmlFor={`${uid}-key`}
             span
-            hint={profile.api_key_hint ? `已存储：${profile.api_key_hint}；留空则保持不变。` : "未存储密钥（keyless 端点可留空）。"}
+            hint={
+              profile.api_key_hint
+                ? `已存储：${profile.api_key_hint}；留空则保持不变。`
+                : "未存储密钥（keyless 端点可留空）。"
+            }
           >
             <TextInput
               id={`${uid}-key`}
@@ -1000,10 +1018,7 @@ function ProfileEditor({ profile, onSaved }: { profile: LLMProfile; onSaved: () 
               </Field>
             </FieldGrid>
 
-            <Field
-              label="推理等级"
-              hint="从左到右依次尝试，前一档失败时切到下一档；至少保留一个关闭以外的档位。"
-            >
+            <Field label="推理等级" hint="从左到右依次尝试，前一档失败时切到下一档；至少保留一个关闭以外的档位。">
               <Chain label="推理等级失败切换顺序">
                 {levels.length === 0 ? <span className={css.chainEmpty}>未设置，按模型默认</span> : null}
                 {levels.map((level, index) => (
@@ -1057,7 +1072,13 @@ function ProfileEditor({ profile, onSaved }: { profile: LLMProfile; onSaved: () 
 
       <EditorActions
         start={
-          <button type="button" className={css.dangerBtn} aria-label="删除模型" disabled={saving} onClick={remove}>
+          <button
+            type="button"
+            className={css.dangerBtn}
+            aria-label="删除模型"
+            disabled={busy}
+            onClick={onRequestDelete}
+          >
             删除模型
           </button>
         }
@@ -1109,7 +1130,11 @@ function TextSettingBlock({
   }, [value]);
   const locked = disabled === true || saving;
   return (
-    <KitRow label={label} description={failure === null ? hint : <span className={css.inlineError}>保存失败：{failure}</span>} stacked>
+    <KitRow
+      label={label}
+      description={failure === null ? hint : <span className={css.inlineError}>保存失败：{failure}</span>}
+      stacked
+    >
       <div className={css.inlineSave}>
         <TextInput
           mono
@@ -1166,7 +1191,14 @@ function RuntimePage(): React.ReactNode {
     return (
       <KitSettingsPage>
         {head}
-        <Notice tone="danger" action={<Button variant="ghost" size="sm" onClick={server.reload}>重试</Button>}>
+        <Notice
+          tone="danger"
+          action={
+            <Button variant="ghost" size="sm" onClick={server.reload}>
+              重试
+            </Button>
+          }
+        >
           未连接后端（读不到运行时设置）
         </Notice>
       </KitSettingsPage>
@@ -1187,7 +1219,9 @@ function RuntimePage(): React.ReactNode {
             </span>
           </KitRow>
           <KitRow label="并发上限" description="同时运行的任务数上限。">
-            <span className={`${css.poolState} ${kit.numeric}`}>{String(server.data?.task_concurrency_limit ?? "—")}</span>
+            <span className={`${css.poolState} ${kit.numeric}`}>
+              {String(server.data?.task_concurrency_limit ?? "—")}
+            </span>
           </KitRow>
         </Card>
       </Section>
@@ -1237,7 +1271,21 @@ function LlmPoolPage(): React.ReactNode {
     return (
       <KitSettingsPage>
         <PageHead title="LLM 池" lead="故障转移链与熔断状态。" />
-        <Notice tone="danger" action={<Button variant="ghost" size="sm" onClick={() => { pool.reload(); server.reload(); }}>重试</Button>}>
+        <Notice
+          tone="danger"
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                pool.reload();
+                server.reload();
+              }}
+            >
+              重试
+            </Button>
+          }
+        >
           未连接后端（读不到池状态）
         </Notice>
       </KitSettingsPage>
@@ -1289,9 +1337,7 @@ function LlmPoolPage(): React.ReactNode {
       <PageHead
         title="LLM 池"
         lead="前一个模型失败时按链路顺序自动切到下一个；熔断的成员可以手动立即恢复。"
-        adornment={
-          <Badge tone={enabled ? "success" : "neutral"}>{enabled ? "已启用" : "未启用"}</Badge>
-        }
+        adornment={<Badge tone={enabled ? "success" : "neutral"}>{enabled ? "已启用" : "未启用"}</Badge>}
       />
 
       <Section title="策略">
@@ -1342,7 +1388,10 @@ function LlmPoolPage(): React.ReactNode {
                   key={link.profile_id}
                   data={{ "data-pool-link": String(link.profile_id) }}
                   lead={
-                    <span className={link.active ? `${css.poolStep} ${css.poolStepActive}` : css.poolStep} aria-hidden="true">
+                    <span
+                      className={link.active ? `${css.poolStep} ${css.poolStepActive}` : css.poolStep}
+                      aria-hidden="true"
+                    >
                       {index + 1}
                     </span>
                   }

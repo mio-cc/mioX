@@ -87,6 +87,7 @@ export const PreferencesStoreProvider = ({
     const applyFromMode = (mode: PreferencesState["themeMode"]) => {
       unsubscribeMedia?.();
       const resolved = applyThemeMode(mode);
+      document.body.toggleAttribute("data-ds-dark-theme", resolved === "dark");
       store.setState((prev) => ({ ...prev, resolvedThemeMode: resolved }));
 
       if (mode === "system") {

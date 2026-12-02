@@ -7,8 +7,8 @@ export const APP_CONFIG = {
   version: packageJson.version,
   copyright: `© ${currentYear}, mioX.`,
   meta: {
-    title: "mioX — 自主渗透测试控制台",
-    description: "LLM 驱动的自主渗透测试系统控制台",
+    title: "mioX — Agent 工作台",
+    description: "可自托管的多 Agent 工作台：会话、计划、工具、文件与自动化",
   },
 };
 

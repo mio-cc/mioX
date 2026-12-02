@@ -53,7 +53,7 @@
   min-width: 0;
   gap: 6px;
   margin-top: 4px;
-  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  min-height: calc(28px + var(--dsh-content-font-delta, 0px));
 }
 
 /* `ChatView.module.css:276-279`. */
@@ -72,6 +72,27 @@
   height: calc(14px + var(--dsh-content-font-delta, 0px));
   contain: strict;
   overflow: hidden;
+}
+
+.runCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.runDetail {
+  max-width: min(620px, 70vw);
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.running[data-run-error] {
+  color: var(--dsw-alias-state-error-primary);
 }
 
 /* DSH's screen-reader-only live region (`accessibility.module.css:1-8`). */

@@ -18,11 +18,13 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { ThreadView, type ThreadHistoryState } from "@/components/v2/thread/ThreadView";
 import type { Activity, Task } from "@/lib/types";
 import type { ActivityPhase } from "@/v2/data/activity";
+import type { LivePreview } from "@/v2/data/live-preview";
 import { toBlocks } from "@/v2/data/activity-blocks";
 import { findTaskView, splitViewId } from "@/v2/data/conversation-views";
 import { editAndResend } from "@/v2/data/message-edit";
 import { useOlderHistory } from "@/v2/data/message-history";
 import { isSubLane, laneKeyOf } from "@/v2/data/sessions";
+import { runProgressOf } from "@/v2/data/run-progress";
 
 import css from "./ConversationRoot.module.css";
 import type { ConversationViewId } from "./contract";
@@ -37,6 +39,7 @@ export interface ConversationViewsProps {
   readonly activities: readonly Activity[];
   /** Transport phase of the stream. */
   readonly activityPhase: ActivityPhase;
+  readonly preview?: LivePreview | null;
   /** Selected task id: identity of the conversation the blocks belong to. */
   readonly conversationId?: string | null;
   /** True while the selected task's backend turn runs; drives the stream-tail status. */
@@ -68,9 +71,11 @@ function chatView(
   phase: ActivityPhase,
   conversationId: string | null,
   chatRunning: boolean,
+  progress: import("@/v2/data/run-progress").RunProgress,
   history: ThreadHistoryState,
   onEditResend: ((seq: number, text: string, seg: number) => Promise<void>) | undefined,
   lane: string | null,
+  preview: LivePreview | null,
 ): ReactNode {
   if (phase === "loading") return <div className={css.viewPlaceholder}>读取活动…</div>;
   if (phase === "offline") return <div className={css.viewPlaceholder}>未连接后端（活动流不可用）</div>;
@@ -83,6 +88,8 @@ function chatView(
       blocks={blocks}
       conversationId={conversationId}
       running={chatRunning}
+      progress={progress}
+      preview={preview}
       taskId={conversationId}
       history={history}
       onEditResend={onEditResend}
@@ -102,6 +109,7 @@ export function ConversationViews({
   task,
   activities,
   activityPhase,
+  preview = null,
   conversationId,
   chatRunning,
   lane = null,
@@ -174,9 +182,11 @@ export function ConversationViews({
           activityPhase,
           taskId,
           chatRunning === true,
+          runProgressOf(merged),
           historyState,
           isSubLane(lane) ? undefined : onEditResend,
           lane,
+          lane === null || lane === `main:${String(preview?.mainSeg ?? 0)}` ? preview : null,
         )
       )}
     </div>

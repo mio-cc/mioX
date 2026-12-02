@@ -11,8 +11,8 @@
  * 「标准 / 规划 / 团队」下拉拆成：计划 = 输入框里的计划开关；团队协作 = 卡片上方
  * 的上下文开关。工作目录同在上下文行。
  *
- * 写入顺序不变：createTask → 首条消息 sendTaskChatMessage → 模式 / 权限 / 模型绑定；
- * 失败时如实说明已创建到哪一步。
+ * 写入顺序：createTask → 模型 / 模式 / 权限 → 首条消息 sendTaskChatMessage；
+ * 任一步失败时如实说明已创建到哪一步，不用默认模型代替用户的选择。
  */
 import * as React from "react";
 
@@ -25,7 +25,6 @@ import { profilesToOptions, reasoningEffortLabel } from "@/v2/data/llm-map";
 import { useLlmProfiles } from "@/v2/data/llm-profiles";
 import { createTask, sendTaskChatMessage, setTaskPermissionLevel, setTaskPlanMode } from "@/v2/data/task-actions";
 import { useTaskTemplates } from "@/v2/data/task-categories";
-import { bindTaskProfiles } from "@/v2/data/task-create";
 import { setTaskTeamMode } from "@/v2/data/task-mode";
 import { setTurnEffort } from "@/v2/data/turn-effort";
 import { Button } from "@/vendor/dsh/primitives/Button";
@@ -79,7 +78,7 @@ export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): Reac
   const [permissionOpen, setPermissionOpen] = React.useState(false);
   const [confirmFull, setConfirmFull] = React.useState(false);
   const [acknowledged, setAcknowledged] = React.useState(false);
-  const [activeProfileId, setActiveProfileId] = React.useState<string>("none");
+  const [activeProfileId, setActiveProfileId] = React.useState<string>("");
   // 推理等级（"" = Default）：与会话输入框同一套——随首条消息发送，并记到新任务上，
   // 进入会话后输入框继续沿用（v2/data/turn-effort.ts）。
   const [effortChoice, setEffortChoice] = React.useState("");
@@ -91,12 +90,13 @@ export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): Reac
 
   const profiles = useLlmProfiles();
   const models = React.useMemo(() => profilesToOptions(profiles.profiles), [profiles.profiles]);
+  const globalDefaultProfileId = profiles.profiles.find((profile) => profile.is_default)?.id ?? "";
   const templates = useTaskTemplates();
   // 触发器上的强度：所选档位；Default 时显示所选模型配置自身的 reasoning_effort。
   const effortLabel = React.useMemo(() => {
     if (effortChoice !== "") return reasoningEffortLabel(effortChoice);
     const chosen =
-      activeProfileId === "none"
+      activeProfileId === ""
         ? (profiles.profiles.find((row) => row.is_default === true) ?? profiles.profiles[0])
         : profiles.profiles.find((row) => row.id === activeProfileId);
     return chosen === undefined ? null : reasoningEffortLabel(chosen.reasoning_effort ?? "");
@@ -115,32 +115,31 @@ export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): Reac
     setError(null);
     let createdTaskId: string | null = null;
     let requestSucceeded = false;
-    const profileIds = activeProfileId === "none" ? [] : [Number(activeProfileId)];
+    const profileIds = activeProfileId === "" ? [] : [Number(activeProfileId)];
+    let configurationStep = "首条消息";
     try {
       const task = await createTask({
         description: text,
         goal: text,
         llmProfileIds: profileIds.length > 0 ? profileIds : undefined,
+        llmProfileId: activeProfileId === "" ? undefined : Number(activeProfileId),
         workDir: workDir ?? undefined,
         // 不再 seed 开跑：第一条内容作为聊天消息真实发送，正文首行是用户消息。
         seedFirstIntent: false,
       });
       createdTaskId = task.id;
       createdTask.current = task.id;
+      // The create request carries the selected profile before any planner can
+      // start. A second binding request here would be too late for round zero.
+      configurationStep = "模式或权限配置";
       // 模式与权限先于首条消息生效，这样第一轮就按所选档位运行。
       if (planMode) await setTaskPlanMode(task.id, true);
       if (teamMode) await setTaskTeamMode(task.id, true);
       if (permission !== "auto") await setTaskPermissionLevel(task.id, permission);
       // 首条消息：进入对话的正文流（202 异步运行），模型回应随后经 SSE 到达。
       if (effortChoice !== "") setTurnEffort(task.id, effortChoice);
+      configurationStep = "首条消息";
       await sendTaskChatMessage(task.id, text, effortChoice);
-      if (activeProfileId !== "none") {
-        try {
-          await bindTaskProfiles(task.id, profileIds, Number(activeProfileId));
-        } catch {
-          toast("任务已创建，但生效模型设置失败；可在任务模型页重设。");
-        }
-      }
       requestSucceeded = true;
       onCreated(task.id);
     } catch (reason: unknown) {
@@ -148,7 +147,7 @@ export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): Reac
       setError(
         createdTaskId === null
           ? `创建未完成：${reasonText}`
-          : `任务 #${createdTaskId} 已创建，但首条消息未送出。请在任务里直接重发：${reasonText}`,
+          : `任务 #${createdTaskId} 已创建，但${configurationStep}失败：${reasonText}。请进入任务检查后重发，未使用其它模型代替。`,
       );
       setBusy(false);
     } finally {
@@ -340,7 +339,8 @@ export function NewTaskPage({ onCreated, initialDraft }: NewTaskPageProps): Reac
                 <ModelPicker
                   models={models}
                   phase={profiles.phase}
-                  value={activeProfileId === "none" ? undefined : activeProfileId}
+                  value={activeProfileId === "" ? globalDefaultProfileId : activeProfileId}
+                  disabled={busy}
                   onChange={(id) => {
                     const numeric = Number(id);
                     if (Number.isNaN(numeric)) return;

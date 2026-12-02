@@ -14,6 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/lib/api";
+import type { Activity } from "@/lib/types";
 
 /** Poll cadence: the status endpoint is cheap and a turn lasts seconds. */
 const POLL_MS = 1300;
@@ -36,12 +37,14 @@ export interface ChatRunState {
  * @param taskId - selected task, or null when nothing is open.
  * @returns the running flag, the start/stop actions and the last error.
  */
-export function useChatRun(taskId: string | null): ChatRunState {
+export function useChatRun(taskId: string | null, activities: readonly Activity[] = []): ChatRunState {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const taskRef = useRef<string | null>(taskId);
   /** Invalidates an in-flight status read and its scheduled successor. */
   const seqRef = useRef(0);
+  const checkRef = useRef<(seq: number, failures?: number) => void>(() => undefined);
+  const latestTerminalSeq = activities.reduce((latest, row) => row.worker === "mainagent" && row.kind === "result" ? Math.max(latest, row.seq) : latest, 0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const clearTimer = useCallback((): void => {
@@ -84,6 +87,17 @@ export function useChatRun(taskId: string | null): ChatRunState {
         setRunning(false);
       });
   }, []);
+
+  checkRef.current = check;
+  const latestUserSeq = activities.reduce((latest, row) => row.worker === "mainagent" && row.kind === "user" ? Math.max(latest, row.seq) : latest, 0);
+  useEffect(() => {
+    if (latestTerminalSeq === 0 || latestTerminalSeq < latestUserSeq) return;
+    // A durable main-agent result is authoritative even if a status response was
+    // lost. A newer user row belongs to another turn and must not be closed.
+    const seq = seqRef.current;
+    setRunning(false);
+    checkRef.current(seq);
+  }, [latestTerminalSeq, latestUserSeq]);
 
   // Mount and task switch: rebind the poll to the selected task and restore a turn
   // that was already running before the page attached.

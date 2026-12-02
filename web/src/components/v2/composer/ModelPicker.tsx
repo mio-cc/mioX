@@ -48,11 +48,15 @@ export function ModelPicker({
   effortChoice = "",
   onEffortChange,
   enableEffort = true,
+  disabled = false,
+  busy = false,
 }: {
   models: readonly ModelOption[];
   phase?: "loading" | "ready" | "offline";
   value?: string;
   onChange?: (id: string) => void;
+  disabled?: boolean;
+  busy?: boolean;
   effort?: string | null;
   effortChoice?: string;
   onEffortChange?: (value: string) => void;
@@ -76,6 +80,7 @@ export function ModelPicker({
   const menuEffort = effortChoice === "" ? "default" : effortChoice;
   let triggerLabel = model === undefined ? "未配置模型" : model.name;
   if (phase === "loading") triggerLabel = "读取模型…";
+  if (busy) triggerLabel = "正在切换模型…";
   /** 「模型名 · 强度」：强度段只在该值真的取到时才渲染（不写占位假值）。 */
   const effortSegment = effort !== undefined && effort !== null && effort !== "" ? ` · ${effort}` : "";
 
@@ -125,6 +130,8 @@ export function ModelPicker({
         className={css.trigger}
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-busy={busy || undefined}
+        disabled={disabled || busy || phase === "loading" || models.length === 0}
         aria-label={effortSegment === "" ? triggerLabel : `模型 ${triggerLabel}，思考强度 ${effort ?? ""}`}
         title={
           effortSegment === ""

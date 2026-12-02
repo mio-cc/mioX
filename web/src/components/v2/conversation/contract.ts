@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import type { Activity, Task } from "@/lib/types";
 import type { ActivityPhase } from "@/v2/data/activity";
+import type { LivePreview } from "@/v2/data/live-preview";
 
 /**
  * View id. `chat` and `trajectory` are the built-in Views; every other id comes
@@ -103,6 +104,7 @@ export interface ConversationSkeletonProps {
   readonly activities: readonly Activity[];
   /** Transport phase of the activity stream. */
   readonly activityPhase: ActivityPhase;
+  readonly preview?: LivePreview | null;
   /**
    * True while the selected task's backend chat turn runs. The shell owns the
    * single `useChatRun` poll and hands the flag down; the chat View paints the

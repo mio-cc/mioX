@@ -417,6 +417,87 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+.toolStep {
+  min-width: 0;
+  margin: 2px 0;
+}
+
+.toolPreview {
+  display: block;
+  max-width: min(520px, 60vw);
+  margin-left: 8px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toolDetail {
+  margin: 4px 0 8px 22px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.toolRawDetail {
+  max-height: min(320px, 40vh);
+  margin-top: 8px;
+  padding: 8px;
+  overflow: auto;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+}
+
+.toolStep[data-tool-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.workGroup {
+  min-width: 0;
+  margin: 4px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.workChildren {
+  margin-left: 8px;
+  padding-left: 10px;
+  border-left: 1px solid var(--dsw-alias-border-l1);
+}
+
+.workGroup[data-work-error] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.fullTextButton {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.fullTextButton:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary);
+}
+
+.answerRow[data-message-error] {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--dsw-alias-state-error-primary);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-multi-select);
+}
+
+.answerRow[data-message-error] .messageBody {
+  color: var(--dsw-alias-state-error-primary);
+}
+
 /* ---- Turn rail (right edge, fixed pitch) ------------------------------- */
 
 .turnRail {

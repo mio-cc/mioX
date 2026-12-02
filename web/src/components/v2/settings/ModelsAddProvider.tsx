@@ -17,14 +17,13 @@ import {
   EditorGroup,
   Field,
   FieldGrid,
+  SettingsPage as KitSettingsPage,
   Notice,
   PageHead,
-  SettingsPage as KitSettingsPage,
   TextInput,
 } from "@/components/v2/design/Kit";
+import { saveLlmProfile, testLlmConnection } from "@/v2/data/llm-profiles";
 import { Button } from "@/vendor/dsh/primitives/Button";
-
-import { saveLlmProfile } from "@/v2/data/llm-profiles";
 
 import { ModelIdField } from "./ModelIdField";
 import { opencodePublicPreset } from "./ModelProfileFields";
@@ -61,10 +60,37 @@ export function ModelsAddProvider({
   const [format, setFormat] = React.useState<string>(prefill === null ? "openai" : prefill.format);
   const [apiKey, setApiKey] = React.useState(prefill === null ? "" : prefill.apiKey);
   const [model, setModel] = React.useState(prefill === null ? "" : prefill.model);
-  const [busy, setBusy] = React.useState<"create" | null>(null);
+  const [busy, setBusy] = React.useState<"create" | "test" | null>(null);
   const [failure, setFailure] = React.useState<string | null>(null);
+  const [probe, setProbe] = React.useState<string | null>(null);
 
   const fail = (reason: unknown): void => setFailure(reason instanceof Error ? reason.message : String(reason));
+
+  const verify = (): void => {
+    if (model.trim() === "") {
+      setFailure("模型 ID 不能为空（可先「获取可用模型」再选一个）。");
+      return;
+    }
+    setBusy("test");
+    setFailure(null);
+    setProbe(null);
+    void testLlmConnection({
+      provider: format,
+      model: model.trim(),
+      baseUrl: baseUrl.trim(),
+      apiKey,
+    })
+      .then((result) => {
+        if (!result.ok) {
+          setFailure(`连接失败：${result.error ?? "端点没有返回内容"}`);
+          return;
+        }
+        const latency = result.latencyMs === undefined ? "?" : String(result.latencyMs);
+        setProbe(`连接成功 · ${result.model ?? model.trim()} · ${latency}ms`);
+      })
+      .catch(fail)
+      .finally(() => setBusy(null));
+  };
 
   const create = (): void => {
     if (name.trim() === "") {
@@ -119,7 +145,11 @@ export function ModelsAddProvider({
         <Editor inCard>
           <EditorGroup title="连接">
             <FieldGrid>
-              <Field label="Provider ID" htmlFor={`${uid}-provider`} hint="唯一标识（不能与已有配置同名），只用于区分配置。">
+              <Field
+                label="Provider ID"
+                htmlFor={`${uid}-provider`}
+                hint="唯一标识（不能与已有配置同名），只用于区分配置。"
+              >
                 <TextInput
                   id={`${uid}-provider`}
                   value={name}
@@ -130,7 +160,13 @@ export function ModelsAddProvider({
                 />
               </Field>
               <Field label="API 协议" htmlFor={`${uid}-format`}>
-                <SelectMenu id={`${uid}-format`} value={format} onChange={setFormat} options={FORMATS} disabled={locked} />
+                <SelectMenu
+                  id={`${uid}-format`}
+                  value={format}
+                  onChange={setFormat}
+                  options={FORMATS}
+                  disabled={locked}
+                />
               </Field>
               <Field label="API 地址" htmlFor={`${uid}-base-url`} span>
                 <TextInput
@@ -175,9 +211,13 @@ export function ModelsAddProvider({
             </FieldGrid>
           </EditorGroup>
           {failure === null ? null : <Notice tone="danger">{failure}</Notice>}
+          {probe === null ? null : <Notice tone="success">{probe}</Notice>}
           <EditorActions>
             <Button variant="ghost" size="sm" disabled={locked} onClick={onCancel}>
               取消
+            </Button>
+            <Button variant="outline" size="sm" disabled={locked} onClick={verify} data-models-test="">
+              {busy === "test" ? "测试中…" : "测试连接"}
             </Button>
             <Button variant="primary" size="sm" disabled={locked} onClick={create} data-models-create="">
               {busy === "create" ? "创建中…" : "创建提供商"}

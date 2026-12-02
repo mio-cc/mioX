@@ -158,7 +158,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	}
 	s := &Server{m: m, engine: NewEngine(m), ctx: ctx, skillDir: skillDir, jwtKey: key, chatBusy: map[string]bool{},
 		authDisabled: config.AuthDisabled(),
-		chatCancel: map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
+		chatCancel:   map[string]context.CancelCauseFunc{}, triggerQ: map[string][]triggeredRun{},
 		triggerActive: map[string]int{}, triggerCfg: map[string]triggerBehavior{},
 		profChatAgents: map[int64]*agent.ChatAgent{},
 		provByProfile:  map[int64]*provEntry{}, llmHealth: newLLMHealthRegistry(m.pg),
@@ -754,10 +754,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/tasks/{id}/scope", s.taskScopeList)
 	mux.HandleFunc("POST /api/tasks/{id}/scope", s.taskScopeAdd)
 	mux.HandleFunc("DELETE /api/tasks/{id}/scope/{sid}", s.taskScopeDelete)
-	mux.HandleFunc("GET /api/tasks/{id}/goals", s.listGoals)                       // 目标管理:列出本任务全部目标
-	mux.HandleFunc("POST /api/tasks/{id}/goals", s.addGoal)                        // 目标管理:人工新增目标(复活任务)
-	mux.HandleFunc("PATCH /api/tasks/{id}/goals/{gid}", s.editGoal)                // 目标管理:修改目标(复活任务)
-	mux.HandleFunc("DELETE /api/tasks/{id}/goals/{gid}", s.deleteGoal)             // 目标管理:硬删除目标(不复活)
+	mux.HandleFunc("GET /api/tasks/{id}/goals", s.listGoals)           // 目标管理:列出本任务全部目标
+	mux.HandleFunc("POST /api/tasks/{id}/goals", s.addGoal)            // 目标管理:人工新增目标(复活任务)
+	mux.HandleFunc("PATCH /api/tasks/{id}/goals/{gid}", s.editGoal)    // 目标管理:修改目标(复活任务)
+	mux.HandleFunc("DELETE /api/tasks/{id}/goals/{gid}", s.deleteGoal) // 目标管理:硬删除目标(不复活)
 	// 任务级「目标」(/goal 命令,DSH @deepseek-ai/dsh-goal):每任务一条、带阶段与 revision。
 	// 与上面的 goals(planner 目标节点,可多条)是两套东西。
 	mux.HandleFunc("GET /api/tasks/{id}/goal", s.taskGoalGet)                      // 读取目标;无目标 → {"goal":null}
@@ -877,7 +877,7 @@ func (s *Server) Handler() http.Handler {
 	// 消息反馈（Like/Dislike + 分类 + 文字,DSH @deepseek-ai/dsh-client-ui-message-feedback）：
 	// 一条消息只有一条记录（UNIQUE task_id+session_key+message_seq），先赞后踩是覆盖。
 	mux.HandleFunc("PUT /api/tasks/{id}/message-feedback", s.messageFeedbackPut)       // 写/覆盖一条评分
-	mux.HandleFunc("GET /api/tasks/{id}/message-feedback", s.messageFeedbackList)     // 列出本任务全部评分
+	mux.HandleFunc("GET /api/tasks/{id}/message-feedback", s.messageFeedbackList)      // 列出本任务全部评分
 	mux.HandleFunc("DELETE /api/tasks/{id}/message-feedback", s.messageFeedbackDelete) // 撤回（?seq=N）
 
 	// --- 管理后台 API (PostgreSQL 数据源; 新版数据库与管理后台方案) ---
@@ -1487,16 +1487,31 @@ func (s *Server) testLLM(w http.ResponseWriter, r *http.Request) {
 	// 见 TestConnection)。opencode zen 等强制要求 x-opencode-session 的端点，缺了它
 	// 直接 400，必须在测试路径上也带上，否则"对话通、测试 400"。
 	cfg.SessionHeaderKey = req.SessionHeaderKey
-	// API Key 解析优先级：表单输入 > 指定 profile 存的 key > 全局配置的 key。
-	// 已存 profile 的 key 不回传浏览器，所以测试已存配置时表单为空，需从 DB 取。
-	// 会话头名同理：表单未带时用已存 profile 的值兜底。
-	if req.ProfileID != nil && (cfg.APIKey == "" || cfg.SessionHeaderKey == "") {
+	// 测试已存 profile：表单为空的连接字段一律取该 profile 存的值——否则
+	// 只带 profile_id 的请求会落到 ConfigFrom 的 anthropic 默认，测的就不是
+	// 那条配置。Key 不回传浏览器，所以这里也是它进入测试的唯一通道。
+	if req.ProfileID != nil {
 		if p, err := s.m.pg.ProfileByID(*req.ProfileID); err == nil && p != nil {
 			if cfg.APIKey == "" {
 				cfg.APIKey = p.APIKey
 			}
 			if cfg.SessionHeaderKey == "" {
 				cfg.SessionHeaderKey = p.SessionHeaderKey
+			}
+			if req.Provider == "" {
+				cfg = agent.ConfigFrom(p.Format, "", p.BaseURL, cfg.APIKey, p.Proxy)
+				cfg.Model = p.Model
+			} else if cfg.Model == "" {
+				cfg.Model = p.Model
+			}
+			if req.ThinkingType == "" {
+				cfg.ThinkingType = p.ThinkingType
+			}
+			if req.ReasoningEffort == "" {
+				cfg.ReasoningEffort = p.ReasoningEffort
+			}
+			if req.Streaming == nil {
+				cfg.Stream = p.Streaming
 			}
 		}
 	}
@@ -3160,7 +3175,12 @@ func (s *Server) streamActivity(w http.ResponseWriter, r *http.Request) {
 	// overlap by skipping channel events whose id was already replayed.
 	ch, unsub := s.engine.Broadcaster().Subscribe(t.ID)
 	defer unsub()
-
+	var deltas <-chan agent.CaptureDelta
+	if r.URL.Query().Get("delta") == "1" {
+		var unsubscribeDelta func()
+		deltas, unsubscribeDelta = s.engine.delta.Subscribe(t.ID)
+		defer unsubscribeDelta()
+	}
 	// Emit a standard SSE id: line so the browser echoes it as Last-Event-ID on
 	// auto-reconnect (see cursor precedence above).
 	sendSSE := func(a db.Activity) {
@@ -3214,6 +3234,14 @@ func (s *Server) streamActivity(w http.ResponseWriter, r *http.Request) {
 			}
 			since = a.ID
 			sendSSE(a)
+		case delta, ok := <-deltas:
+			if !ok {
+				deltas = nil
+				continue
+			}
+			b, _ := json.Marshal(delta)
+			fmt.Fprintf(w, "event: delta\ndata: %s\n\n", b)
+			flusher.Flush()
 		case <-ping.C:
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
@@ -3446,21 +3474,21 @@ func (s *Server) settingsPayload() map[string]any {
 		concLimit = defaultConcurrencyLimit // 关闭时也回显一个合理默认值给 UI
 	}
 	return map[string]any{
-		"traffic_capture":          s.m.TrafficEnabled(),
-		"agent_traffic_binding":    s.m.pg.GetBool(settingAgentTrafficBinding, false),
-		"llm_record":               s.m.LLMRecordEnabled(),
-		"web_search_enabled":       on,
-		"web_search_backend":       backend,
-		"brave_key_set":            strings.TrimSpace(braveKey) != "",
-		"tavily_key_set":           strings.TrimSpace(tavilyKey) != "",
-		"web_search_proxy":         proxy,                       // 独立出口代理(http/https/socks5)，空=直连
-		"global_proxy":             s.m.GlobalProxy(),           // 全局出口代理(http/https/socks5)，所有目标流量走它，空=直连
-		"python_interpreter":       strings.TrimSpace(pyStored), // 用户/自动设的值(空=用运行时检测)
+		"traffic_capture":       s.m.TrafficEnabled(),
+		"agent_traffic_binding": s.m.pg.GetBool(settingAgentTrafficBinding, false),
+		"llm_record":            s.m.LLMRecordEnabled(),
+		"web_search_enabled":    on,
+		"web_search_backend":    backend,
+		"brave_key_set":         strings.TrimSpace(braveKey) != "",
+		"tavily_key_set":        strings.TrimSpace(tavilyKey) != "",
+		"web_search_proxy":      proxy,                       // 独立出口代理(http/https/socks5)，空=直连
+		"global_proxy":          s.m.GlobalProxy(),           // 全局出口代理(http/https/socks5)，所有目标流量走它，空=直连
+		"python_interpreter":    strings.TrimSpace(pyStored), // 用户/自动设的值(空=用运行时检测)
 		// 拒答阶梯 L3 的 fallback profile id（""=未启用，L3 降级为 give_up）
 		"refusal_fallback_profile": strings.TrimSpace(refusalFallbackRaw),
-		"workers":                  s.m.Workers(),               // 并发工作 agent 数(默认3)；对之后启动的任务生效
-		"task_concurrency_enabled": concOn,                      // 任务并发上限开关(默认关)
-		"task_concurrency_limit":   concLimit,                   // 同时运行任务上限(开启后默认5)
+		"workers":                  s.m.Workers(), // 并发工作 agent 数(默认3)；对之后启动的任务生效
+		"task_concurrency_enabled": concOn,        // 任务并发上限开关(默认关)
+		"task_concurrency_limit":   concLimit,     // 同时运行任务上限(开启后默认5)
 		// LLM 轮询(故障转移)。默认关；开启后走全局激活配置的 agent 在当前配置不可用时
 		// 自动切到下一个配置。bind_fallback 仅在轮询开启时有意义(默认关)。
 		"llm_pool_enabled":       s.m.LLMPoolEnabled(),
@@ -4008,6 +4036,12 @@ func (s *Server) startTaskChatTurn(t *Task, turn taskChatTurn) (taskChatResult, 
 		// handler returns immediately and the browser never needs to hold the request.
 		go func() {
 			var turnErr error
+			previewCtx, clearPreview := agent.WithCaptureDelta(ctx, func(delta agent.CaptureDelta) {
+				delta.TaskID = t.ID
+				delta.MainSeg = mainSeg
+				s.engine.delta.Publish(delta)
+			})
+			defer clearPreview()
 			defer func() {
 				if bundle != nil && bundle.mainRuntime != nil {
 					bundle.mainRuntime.setEffortOverride("") // never leak into the next turn
@@ -4075,9 +4109,9 @@ func (s *Server) startTaskChatTurn(t *Task, turn taskChatTurn) (taskChatResult, 
 				// 既有注入路径,见 agent.GoalPrompt)。
 				goalText := s.taskGoalPromptText(t)
 				if attemptProv != nil {
-					text, chatErr = ma.ChatUsing(runCtx, attemptProv, maTaskID, mainSeg, s.m.Assets(), t.Store, goalText, attemptMsg, countEmit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
+					text, chatErr = ma.ChatUsing(previewCtx, attemptProv, maTaskID, mainSeg, s.m.Assets(), t.Store, goalText, attemptMsg, countEmit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
 				} else {
-					text, chatErr = ma.Chat(runCtx, maTaskID, mainSeg, s.m.Assets(), t.Store, goalText, attemptMsg, countEmit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
+					text, chatErr = ma.Chat(previewCtx, maTaskID, mainSeg, s.m.Assets(), t.Store, goalText, attemptMsg, countEmit, t.Notify, resume, t.NotifyGoal, t.NotifyHint)
 				}
 				return agent.TurnResult{Text: text, ToolCalls: toolCalls - before, Reason: ""}, chatErr
 			})
